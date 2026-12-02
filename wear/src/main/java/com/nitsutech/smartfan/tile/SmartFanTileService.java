@@ -42,6 +42,8 @@ public class SmartFanTileService extends TileService {
                 : "";
 
         if (ID_TOGGLE_FAN.equals(clicked)) {
+            state.restarting = false;
+            state.restartResumeAtMs = 0L;
             state.fanOn = !state.fanOn;
             if (!state.fanOn) {
                 state.reversal = false;
@@ -54,12 +56,16 @@ public class SmartFanTileService extends TileService {
             prefs.saveState(state);
             WatchDataClient.sendCommand(this, state.activeDeviceId, "light_toggle", "");
         } else if (ID_SPEED_UP.equals(clicked)) {
+            state.restarting = false;
+            state.restartResumeAtMs = 0L;
             int nextSpeed = state.fanOn ? ((state.speed % 6) + 1) : state.speed;
             state.fanOn = true;
             state.speed = nextSpeed;
             prefs.saveState(state);
             WatchDataClient.sendCommand(this, state.activeDeviceId, "fan_speed", String.valueOf(nextSpeed));
         } else if (ID_ALL_OFF.equals(clicked)) {
+            state.restarting = false;
+            state.restartResumeAtMs = 0L;
             state.fanOn = false;
             state.lightOn = false;
             state.reversal = false;

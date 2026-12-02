@@ -9,6 +9,7 @@ import com.google.android.gms.wearable.PutDataRequest;
 import com.google.android.gms.wearable.Wearable;
 import com.google.gson.Gson;
 import com.nitsutech.smartfan.data.FanDevice;
+import com.nitsutech.smartfan.data.ScheduleRule;
 import com.nitsutech.smartfan.data.SmartFanPrefs;
 
 import java.nio.charset.StandardCharsets;
@@ -71,6 +72,9 @@ public final class WearDataLayerManager {
         p.reversal = active.reversal;
         p.shake = active.shake;
         p.timerMinutes = active.timerMinutes;
+        p.restarting = active.restarting;
+        p.restartResumeAtMs = active.restartResumeAtMs;
+        p.restartTargetSpeed = active.restartTargetSpeed;
         p.lightOn = active.lightOn;
         p.colorTemp = active.colorTemp;
         p.brightness = active.brightness;
@@ -87,6 +91,21 @@ public final class WearDataLayerManager {
             s.fanOn = d.fanOn;
             s.lightOn = d.lightOn;
             p.devices.add(s);
+        }
+
+        for (ScheduleRule r : prefs.getSchedules()) {
+            WearProtocol.ScheduleSummary ss = new WearProtocol.ScheduleSummary();
+            ss.id = r.id;
+            ss.deviceId = r.deviceId;
+            ss.deviceName = prefs.findDeviceByIdOrName(r.deviceId).name;
+            ss.hour = r.hour;
+            ss.minute = r.minute;
+            ss.action = r.action;
+            ss.fanSpeed = r.fanSpeed;
+            ss.daysMask = r.daysMask;
+            ss.enabled = r.enabled;
+            ss.notify = r.notify;
+            p.schedules.add(ss);
         }
         return p;
     }

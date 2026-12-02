@@ -5,9 +5,11 @@ import android.content.Intent;
 import android.text.TextUtils;
 
 import com.google.gson.Gson;
+import com.nitsutech.smartfan.R;
 import com.nitsutech.smartfan.ble.BleBeaconTransmitter;
 import com.nitsutech.smartfan.ble.ISoundTekProtocol;
 import com.nitsutech.smartfan.data.FanDevice;
+import com.nitsutech.smartfan.data.ScheduleRule;
 import com.nitsutech.smartfan.data.SmartFanPrefs;
 import com.nitsutech.smartfan.wear.WearDataLayerManager;
 import com.nitsutech.smartfan.widget.SmartFanWidgetProvider;
@@ -38,6 +40,12 @@ public final class CommandDispatcher {
     public static final String CMD_FAN_SHAKE = "fan_shake";
     public static final String CMD_FAN_REVERSAL = "fan_reversal";
     public static final String CMD_FAN_TIMER = "fan_timer";
+    public static final String CMD_FAN_RESTART = "fan_restart";
+    public static final String CMD_FAN_RESTART_CANCEL = "fan_restart_cancel";
+
+    public static final String CMD_SCHEDULE_TOGGLE = "schedule_toggle";
+    public static final String CMD_SCHEDULE_CREATE = "schedule_create";
+    public static final String CMD_SCHEDULE_DELETE = "schedule_delete";
 
     public static final String CMD_LIGHT_TOGGLE = "light_toggle";
     public static final String CMD_LIGHT_ON = "light_on";
@@ -96,6 +104,7 @@ public final class CommandDispatcher {
                 break;
 
             case CMD_ALL_OFF:
+                cancelPendingRestartInternal(appCtx, device);
                 device.fanOn = false;
                 device.lightOn = false;
                 device.reversal = false;
@@ -107,32 +116,39 @@ public final class CommandDispatcher {
                 break;
 
             case CMD_FAN_TOGGLE:
+                cancelPendingRestartInternal(appCtx, device);
                 setFanPower(prefs, transmitter, device, !device.fanOn, duration);
                 break;
 
             case CMD_FAN_ON:
+                cancelPendingRestartInternal(appCtx, device);
                 setFanPower(prefs, transmitter, device, true, duration);
                 break;
 
             case CMD_FAN_OFF:
+                cancelPendingRestartInternal(appCtx, device);
                 setFanPower(prefs, transmitter, device, false, duration);
                 break;
 
             case CMD_FAN_SPEED: {
+                cancelPendingRestartInternal(appCtx, device);
                 int speed = parseIntOrDefault(value, device.speed);
                 setFanSpeed(prefs, transmitter, device, speed, duration);
                 break;
             }
 
             case CMD_FAN_SPEED_UP:
+                cancelPendingRestartInternal(appCtx, device);
                 setFanSpeed(prefs, transmitter, device, device.fanOn ? device.speed + 1 : device.speed, duration);
                 break;
 
             case CMD_FAN_SPEED_DOWN:
+                cancelPendingRestartInternal(appCtx, device);
                 setFanSpeed(prefs, transmitter, device, device.fanOn ? device.speed - 1 : 1, duration);
                 break;
 
             case CMD_FAN_MODE: {
+                cancelPendingRestartInternal(appCtx, device);
                 int mode = parseFanMode(value, device.mode);
                 device.mode = mode;
                 if (!device.fanOn) {
@@ -144,16 +160,19 @@ public final class CommandDispatcher {
             }
 
             case CMD_FAN_SHAKE:
+                cancelPendingRestartInternal(appCtx, device);
                 device.shake = parseBoolOrToggle(value, device.shake);
                 transmit(prefs, transmitter, device, ISoundTekProtocol.CMD_FAN_SHAKE, ISoundTekProtocol.paramBool(device.shake), duration);
                 break;
 
             case CMD_FAN_REVERSAL:
+                cancelPendingRestartInternal(appCtx, device);
                 device.reversal = parseBoolOrToggle(value, device.reversal);
                 transmit(prefs, transmitter, device, ISoundTekProtocol.CMD_FAN_REVERSAL, ISoundTekProtocol.paramBool(device.reversal), duration);
                 break;
 
             case CMD_FAN_TIMER: {
+                cancelPendingRestartInternal(appCtx, device);
                 int mins = ISoundTekProtocol.clamp(parseIntOrDefault(value, 0), 0, device.isLightOnly() ? 60 : 1439);
                 device.timerMinutes = mins;
                 int timerCmd = device.isLightOnly() ? ISoundTekProtocol.CMD_LIGHT_TIMER : ISoundTekProtocol.CMD_FAN_TIMER;
@@ -162,6 +181,61 @@ public final class CommandDispatcher {
                         : ISoundTekProtocol.paramFanTimerMinutes(mins);
                 transmit(prefs, transmitter, device, timerCmd, param, duration);
                 break;
+            }
+
+            case CMD_FAN_RESTART: {
+                if (device.isLightOnly()) {
+                    return device;
+                }
+                int targetSpeed = ISoundTekProtocol.clamp(device.speed, 1, 6);
+                setFanPower(prefs, transmitter, device, false, duration);
+                device.restarting = true;
+                device.restartTargetSpeed = targetSpeed;
+                device.restartResumeAtMs = System.currentTimeMillis() + FanScheduler.RESTART_DURATION_MS;
+                FanScheduler.scheduleRestartResume(appCtx, device.id, device.restartResumeAtMs);
+                if (prefs.isNotifyRestartEnabled()) {
+                    NotificationHelper.showRestarting(appCtx, device);
+                }
+                break;
+            }
+
+            case CMD_FAN_RESTART_CANCEL:
+                cancelPendingRestartInternal(appCtx, device);
+                break;
+
+            case CMD_SCHEDULE_TOGGLE: {
+                ScheduleRule toggled = prefs.toggleScheduleEnabled(value);
+                if (toggled != null) {
+                    FanScheduler.scheduleRule(appCtx, toggled);
+                }
+                notifyStateChanged(appCtx, device);
+                return device;
+            }
+
+            case CMD_SCHEDULE_CREATE: {
+                if (!TextUtils.isEmpty(value)) {
+                    try {
+                        ScheduleRule incoming = GSON.fromJson(value, ScheduleRule.class);
+                        if (incoming != null) {
+                            if (TextUtils.isEmpty(incoming.deviceId)) {
+                                incoming.deviceId = device.id;
+                            }
+                            prefs.upsertSchedule(incoming);
+                            FanScheduler.scheduleRule(appCtx, incoming);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                notifyStateChanged(appCtx, device);
+                return device;
+            }
+
+            case CMD_SCHEDULE_DELETE: {
+                if (!TextUtils.isEmpty(value) && prefs.deleteSchedule(value)) {
+                    FanScheduler.cancelScheduleAlarm(appCtx, value);
+                }
+                notifyStateChanged(appCtx, device);
+                return device;
             }
 
             case CMD_LIGHT_TOGGLE:
@@ -247,6 +321,89 @@ public final class CommandDispatcher {
         prefs.updateDevice(device);
         notifyStateChanged(appCtx, device);
         return device;
+    }
+
+    public static synchronized void completeFanRestart(Context context, String deviceId) {
+        Context appCtx = context.getApplicationContext();
+        SmartFanPrefs prefs = new SmartFanPrefs(appCtx);
+        FanDevice device = prefs.findDeviceByIdOrName(deviceId);
+        if (!device.restarting) {
+            return;
+        }
+        int targetSpeed = ISoundTekProtocol.clamp(device.restartTargetSpeed, 1, 6);
+        device.restarting = false;
+        device.restartResumeAtMs = 0L;
+
+        BleBeaconTransmitter transmitter = BleBeaconTransmitter.getInstance(appCtx);
+        setFanSpeed(prefs, transmitter, device, targetSpeed, prefs.getAdvDurationMs());
+        prefs.updateDevice(device);
+
+        if (prefs.isNotifyRestartEnabled()) {
+            NotificationHelper.showRestartCompleted(appCtx, device);
+        } else {
+            NotificationHelper.cancelRestartNotification(appCtx, device.id);
+        }
+        notifyStateChanged(appCtx, device);
+    }
+
+    public static synchronized void executeScheduledRule(Context context, String scheduleId) {
+        Context appCtx = context.getApplicationContext();
+        SmartFanPrefs prefs = new SmartFanPrefs(appCtx);
+        ScheduleRule rule = prefs.findScheduleById(scheduleId);
+        if (rule == null || !rule.enabled) {
+            return;
+        }
+        FanDevice device = prefs.findDeviceByIdOrName(rule.deviceId);
+        String act = ScheduleRule.normalizeAction(rule.action);
+        if (ScheduleRule.ACTION_FAN_ON.equals(act)) {
+            if (rule.fanSpeed >= 1 && rule.fanSpeed <= 6) {
+                execute(appCtx, device.id, CMD_FAN_SPEED, String.valueOf(rule.fanSpeed));
+            } else {
+                execute(appCtx, device.id, CMD_FAN_ON, null);
+            }
+        } else if (ScheduleRule.ACTION_FAN_OFF.equals(act)) {
+            execute(appCtx, device.id, CMD_FAN_OFF, null);
+        } else if (ScheduleRule.ACTION_LIGHT_ON.equals(act)) {
+            execute(appCtx, device.id, CMD_LIGHT_ON, null);
+        } else if (ScheduleRule.ACTION_LIGHT_OFF.equals(act)) {
+            execute(appCtx, device.id, CMD_LIGHT_OFF, null);
+        } else if (ScheduleRule.ACTION_ALL_OFF.equals(act)) {
+            execute(appCtx, device.id, CMD_ALL_OFF, null);
+        }
+
+        if (!rule.isRepeating()) {
+            rule.enabled = false;
+            prefs.upsertSchedule(rule);
+        } else {
+            FanScheduler.scheduleRule(appCtx, rule);
+        }
+
+        if (rule.notify || prefs.isNotifyScheduleEnabled()) {
+            NotificationHelper.showScheduleExecuted(appCtx, device, rule, formatScheduleActionLabel(appCtx, rule));
+        }
+        notifyStateChanged(appCtx, prefs.getActiveDevice());
+    }
+
+    public static String formatScheduleActionLabel(Context context, ScheduleRule rule) {
+        String act = ScheduleRule.normalizeAction(rule.action);
+        if (ScheduleRule.ACTION_FAN_ON.equals(act)) {
+            return rule.fanSpeed >= 1 && rule.fanSpeed <= 6
+                    ? context.getString(R.string.action_fan_on_spd, rule.fanSpeed)
+                    : context.getString(R.string.action_fan_on);
+        }
+        if (ScheduleRule.ACTION_FAN_OFF.equals(act)) return context.getString(R.string.action_fan_off);
+        if (ScheduleRule.ACTION_LIGHT_ON.equals(act)) return context.getString(R.string.action_light_on);
+        if (ScheduleRule.ACTION_LIGHT_OFF.equals(act)) return context.getString(R.string.action_light_off);
+        return context.getString(R.string.action_all_off);
+    }
+
+    private static void cancelPendingRestartInternal(Context appCtx, FanDevice device) {
+        if (device.restarting) {
+            device.restarting = false;
+            device.restartResumeAtMs = 0L;
+            FanScheduler.cancelRestartResume(appCtx, device.id);
+            NotificationHelper.cancelRestartNotification(appCtx, device.id);
+        }
     }
 
     public static void notifyStateChanged(Context context, FanDevice activeDevice) {

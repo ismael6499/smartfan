@@ -12,18 +12,25 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.TimePicker;
 import android.widget.Toast;
@@ -40,12 +47,16 @@ import com.nitsutech.smartfan.R;
 import com.nitsutech.smartfan.ble.BleBeaconTransmitter;
 import com.nitsutech.smartfan.ble.ISoundTekProtocol;
 import com.nitsutech.smartfan.data.FanDevice;
+import com.nitsutech.smartfan.data.ScheduleRule;
 import com.nitsutech.smartfan.data.SmartFanPrefs;
 import com.nitsutech.smartfan.engine.CommandDispatcher;
+import com.nitsutech.smartfan.engine.FanScheduler;
+import com.nitsutech.smartfan.engine.NotificationHelper;
 import com.nitsutech.smartfan.shortcut.ShortcutHelper;
 import com.nitsutech.smartfan.wear.WearDataLayerManager;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
@@ -61,6 +72,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int SCREEN_SHORTCUTS = 2;
     private static final int SCREEN_SETTINGS = 3;
     private static final int SCREEN_RGB = 4;
+    private static final int SCREEN_SCHEDULES = 5;
 
     private SmartFanPrefs prefs;
     private final Deque<Integer> backStack = new ArrayDeque<>();
@@ -69,6 +81,7 @@ public class MainActivity extends AppCompatActivity {
 
     // Top bar & screen containers
     private ImageButton btnTopLeft;
+    private ImageButton btnTopSchedules;
     private ImageButton btnTopShortcuts;
     private ImageButton btnTopSettings;
     private TextView tvTopTitle;
@@ -77,10 +90,12 @@ public class MainActivity extends AppCompatActivity {
     private View screenDevices;
     private View screenShortcuts;
     private View screenSettings;
+    private View screenSchedules;
     private View screenRgb;
 
     // Remote views
     private View cardBleWarning;
+    private View cardExactAlarmWarningRemote;
     private TextView tvBleWarning;
     private Button btnFixBle;
     private ImageView ivFanHero;
@@ -90,6 +105,10 @@ public class MainActivity extends AppCompatActivity {
     private View cardFan;
     private Button btnFanOn;
     private Button btnFanOff;
+    private View rowFanRestart;
+    private ImageView ivFanRestartIcon;
+    private TextView tvFanRestartLabel;
+    private TextView tvFanRestartAction;
     private SeekBar seekSpeed;
     private TextView tvSpeedVal;
     private Button btnModeShake;
@@ -121,10 +140,13 @@ public class MainActivity extends AppCompatActivity {
     private Button btnRgbMeteor;
     private Button btnRgbAux;
 
-    // Devices / Shortcuts / Settings containers
+    // Devices / Shortcuts / Schedules / Settings containers
     private LinearLayout llDevicesContainer;
     private LinearLayout llShortcutsContainer;
     private SwitchMaterial swShortcutOpenApp;
+    private View cardExactAlarmWarning;
+    private TextView tvSchedulesEmpty;
+    private LinearLayout llSchedulesContainer;
     private EditText etSettingName;
     private EditText etSettingLocation;
     private EditText etSettingAdvAddr;
@@ -133,6 +155,8 @@ public class MainActivity extends AppCompatActivity {
     private SwitchMaterial swVisShake;
     private SwitchMaterial swVisRgb;
     private SwitchMaterial swVisAux;
+    private SwitchMaterial swNotifyRestart;
+    private SwitchMaterial swNotifySchedule;
     private Button btnThemeDark;
     private Button btnThemeLight;
     private Button btnThemeSystem;
@@ -140,11 +164,32 @@ public class MainActivity extends AppCompatActivity {
     private Button btnDur900;
     private Button btnDur1200;
 
-    // Fan spin animator
+    // Fan spin animator & restart countdown ticker
     private ObjectAnimator fanAnimator;
     private boolean animSpinning = false;
     private int animSpeed = -1;
     private boolean animReversal = false;
+    private final Handler restartTickerHandler = new Handler(Looper.getMainLooper());
+    private boolean restartTickerRunning = false;
+    private final Runnable restartTickerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            FanDevice active = prefs.getActiveDevice();
+            if (!active.restarting) {
+                restartTickerRunning = false;
+                return;
+            }
+            if (System.currentTimeMillis() >= active.restartResumeAtMs) {
+                restartTickerRunning = false;
+                CommandDispatcher.completeFanRestart(MainActivity.this, active.id);
+                return;
+            }
+            if (currentScreen == SCREEN_REMOTE) {
+                bindRemote(active);
+            }
+            restartTickerHandler.postDelayed(this, 500L);
+        }
+    };
 
     private final ActivityResultLauncher<String[]> permLauncher = registerForActivityResult(
             new ActivityResultContracts.RequestMultiplePermissions(),
@@ -200,6 +245,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         ShortcutHelper.updateDynamicShortcuts(this, prefs.getActiveDevice());
+        FanScheduler.rescheduleAllSchedules(this);
         WearDataLayerManager.syncStateAsync(this);
         showScreen(SCREEN_REMOTE, false);
     }
@@ -213,6 +259,7 @@ public class MainActivity extends AppCompatActivity {
         ContextCompat.registerReceiver(this, btStateReceiver, bf, ContextCompat.RECEIVER_EXPORTED);
         refreshActiveScreen();
         updateBleWarning();
+        updateExactAlarmWarning();
     }
 
     @Override
@@ -227,10 +274,12 @@ public class MainActivity extends AppCompatActivity {
         } catch (Exception ignored) {
         }
         stopFanAnimation();
+        stopRestartTicker();
     }
 
     private void bindViews() {
         btnTopLeft = findViewById(R.id.btnTopLeft);
+        btnTopSchedules = findViewById(R.id.btnTopSchedules);
         btnTopShortcuts = findViewById(R.id.btnTopShortcuts);
         btnTopSettings = findViewById(R.id.btnTopSettings);
         tvTopTitle = findViewById(R.id.tvTopTitle);
@@ -239,9 +288,11 @@ public class MainActivity extends AppCompatActivity {
         screenDevices = findViewById(R.id.screenDevices);
         screenShortcuts = findViewById(R.id.screenShortcuts);
         screenSettings = findViewById(R.id.screenSettings);
+        screenSchedules = findViewById(R.id.screenSchedules);
         screenRgb = findViewById(R.id.screenRgb);
 
         cardBleWarning = findViewById(R.id.cardBleWarning);
+        cardExactAlarmWarningRemote = findViewById(R.id.cardExactAlarmWarningRemote);
         tvBleWarning = findViewById(R.id.tvBleWarning);
         btnFixBle = findViewById(R.id.btnFixBle);
         ivFanHero = findViewById(R.id.ivFanHero);
@@ -252,6 +303,10 @@ public class MainActivity extends AppCompatActivity {
         cardFan = findViewById(R.id.cardFan);
         btnFanOn = findViewById(R.id.btnFanOn);
         btnFanOff = findViewById(R.id.btnFanOff);
+        rowFanRestart = findViewById(R.id.rowFanRestart);
+        ivFanRestartIcon = findViewById(R.id.ivFanRestartIcon);
+        tvFanRestartLabel = findViewById(R.id.tvFanRestartLabel);
+        tvFanRestartAction = findViewById(R.id.tvFanRestartAction);
         seekSpeed = findViewById(R.id.seekSpeed);
         tvSpeedVal = findViewById(R.id.tvSpeedVal);
         btnModeShake = findViewById(R.id.btnModeShake);
@@ -286,6 +341,9 @@ public class MainActivity extends AppCompatActivity {
         llDevicesContainer = findViewById(R.id.llDevicesContainer);
         llShortcutsContainer = findViewById(R.id.llShortcutsContainer);
         swShortcutOpenApp = findViewById(R.id.swShortcutOpenApp);
+        cardExactAlarmWarning = findViewById(R.id.cardExactAlarmWarning);
+        tvSchedulesEmpty = findViewById(R.id.tvSchedulesEmpty);
+        llSchedulesContainer = findViewById(R.id.llSchedulesContainer);
 
         etSettingName = findViewById(R.id.etSettingName);
         etSettingLocation = findViewById(R.id.etSettingLocation);
@@ -295,6 +353,8 @@ public class MainActivity extends AppCompatActivity {
         swVisShake = findViewById(R.id.swVisShake);
         swVisRgb = findViewById(R.id.swVisRgb);
         swVisAux = findViewById(R.id.swVisAux);
+        swNotifyRestart = findViewById(R.id.swNotifyRestart);
+        swNotifySchedule = findViewById(R.id.swNotifySchedule);
         btnThemeDark = findViewById(R.id.btnThemeDark);
         btnThemeLight = findViewById(R.id.btnThemeLight);
         btnThemeSystem = findViewById(R.id.btnThemeSystem);
@@ -309,6 +369,11 @@ public class MainActivity extends AppCompatActivity {
                 navigateTo(SCREEN_DEVICES);
             } else {
                 handleBackAction();
+            }
+        });
+        btnTopSchedules.setOnClickListener(v -> {
+            if (currentScreen != SCREEN_SCHEDULES) {
+                navigateTo(SCREEN_SCHEDULES);
             }
         });
         btnTopShortcuts.setOnClickListener(v -> {
@@ -331,6 +396,14 @@ public class MainActivity extends AppCompatActivity {
 
         btnFanOn.setOnClickListener(v -> dispatch(CommandDispatcher.CMD_FAN_ON, null));
         btnFanOff.setOnClickListener(v -> dispatch(CommandDispatcher.CMD_FAN_OFF, null));
+        rowFanRestart.setOnClickListener(v -> {
+            FanDevice active = prefs.getActiveDevice();
+            if (active.restarting) {
+                dispatch(CommandDispatcher.CMD_FAN_RESTART_CANCEL, null);
+            } else {
+                dispatch(CommandDispatcher.CMD_FAN_RESTART, null);
+            }
+        });
         findViewById(R.id.btnSpeedDown).setOnClickListener(v -> dispatch(CommandDispatcher.CMD_FAN_SPEED_DOWN, null));
         findViewById(R.id.btnSpeedUp).setOnClickListener(v -> dispatch(CommandDispatcher.CMD_FAN_SPEED_UP, null));
 
@@ -448,6 +521,23 @@ public class MainActivity extends AppCompatActivity {
         swVisRgb.setOnClickListener(visToggleListener);
         swVisAux.setOnClickListener(visToggleListener);
 
+        swNotifyRestart.setOnClickListener(v -> {
+            boolean enabled = swNotifyRestart.isChecked();
+            prefs.setNotifyRestartEnabled(enabled);
+            if (enabled) requestNotificationPermissionIfNeeded();
+        });
+        swNotifySchedule.setOnClickListener(v -> {
+            boolean enabled = swNotifySchedule.isChecked();
+            prefs.setNotifyScheduleEnabled(enabled);
+            if (enabled) requestNotificationPermissionIfNeeded();
+        });
+
+        findViewById(R.id.btnGrantExactAlarm).setOnClickListener(v ->
+                startActivity(FanScheduler.buildExactAlarmSettingsIntent(this)));
+        findViewById(R.id.btnGrantExactAlarmRemote).setOnClickListener(v ->
+                startActivity(FanScheduler.buildExactAlarmSettingsIntent(this)));
+        findViewById(R.id.btnAddSchedule).setOnClickListener(v -> showAddOrEditScheduleDialog(null));
+
         btnThemeDark.setOnClickListener(v -> {
             prefs.setThemeMode(SmartFanPrefs.THEME_DARK);
             recreate();
@@ -507,6 +597,7 @@ public class MainActivity extends AppCompatActivity {
         screenDevices.setVisibility(screen == SCREEN_DEVICES ? View.VISIBLE : View.GONE);
         screenShortcuts.setVisibility(screen == SCREEN_SHORTCUTS ? View.VISIBLE : View.GONE);
         screenSettings.setVisibility(screen == SCREEN_SETTINGS ? View.VISIBLE : View.GONE);
+        screenSchedules.setVisibility(screen == SCREEN_SCHEDULES ? View.VISIBLE : View.GONE);
         screenRgb.setVisibility(screen == SCREEN_RGB ? View.VISIBLE : View.GONE);
 
         btnTopLeft.setImageResource(screen == SCREEN_REMOTE ? R.drawable.ic_devices : R.drawable.ic_back);
@@ -530,6 +621,11 @@ public class MainActivity extends AppCompatActivity {
             tvTopSubtitle.setText(active.name);
             tvTopSubtitle.setVisibility(View.VISIBLE);
             bindShortcutsList(active);
+        } else if (currentScreen == SCREEN_SCHEDULES) {
+            tvTopTitle.setText(R.string.title_schedules);
+            tvTopSubtitle.setText(active.name);
+            tvTopSubtitle.setVisibility(View.VISIBLE);
+            bindSchedules(active);
         } else if (currentScreen == SCREEN_SETTINGS) {
             tvTopTitle.setText(R.string.title_settings);
             tvTopSubtitle.setText(active.name);
@@ -546,9 +642,29 @@ public class MainActivity extends AppCompatActivity {
     private void bindRemote(FanDevice d) {
         isBindingUi = true;
         try {
-            String fanState = d.fanOn ? getString(R.string.hero_fan_on_spd, d.speed) : getString(R.string.hero_state_off);
             String lightState = d.lightOn ? (d.brightness + "%") : getString(R.string.hero_state_off);
-            tvHeroStatus.setText(getString(R.string.hero_status_fmt, fanState, lightState));
+            long remMs = d.restarting ? (d.restartResumeAtMs - System.currentTimeMillis()) : 0L;
+            if (d.restarting && remMs > 0L) {
+                int sec = (int) Math.max(1L, (remMs + 999L) / 1000L);
+                tvHeroStatus.setText(getString(R.string.hero_restarting_fmt, sec, lightState));
+                tvFanRestartLabel.setText(getString(R.string.fan_restarting_fmt, sec, d.restartTargetSpeed));
+                tvFanRestartAction.setText(R.string.fan_restart_cancel_btn);
+                tvFanRestartAction.setTextColor(ContextCompat.getColor(this, R.color.sf_danger));
+                ivFanRestartIcon.setColorFilter(ContextCompat.getColor(this, R.color.sf_danger));
+                startRestartTicker();
+            } else {
+                String fanState = d.fanOn ? getString(R.string.hero_fan_on_spd, d.speed) : getString(R.string.hero_state_off);
+                tvHeroStatus.setText(getString(R.string.hero_status_fmt, fanState, lightState));
+                tvFanRestartLabel.setText(R.string.btn_fan_restart);
+                tvFanRestartAction.setText(R.string.fan_restart_hint);
+                tvFanRestartAction.setTextColor(ContextCompat.getColor(this, R.color.sf_accent));
+                ivFanRestartIcon.setColorFilter(ContextCompat.getColor(this, R.color.sf_accent));
+                stopRestartTicker();
+                if (d.restarting) {
+                    final String devId = d.id;
+                    restartTickerHandler.post(() -> CommandDispatcher.completeFanRestart(MainActivity.this, devId));
+                }
+            }
 
             ivFanHero.setColorFilter(ContextCompat.getColor(
                     this, d.fanOn ? R.color.sf_fan_blade_on : R.color.sf_fan_blade_off));
@@ -681,6 +797,8 @@ public class MainActivity extends AppCompatActivity {
             swVisShake.setChecked(d.showShake);
             swVisRgb.setChecked(d.showRgb);
             swVisAux.setChecked(d.showAuxLight);
+            swNotifyRestart.setChecked(prefs.isNotifyRestartEnabled());
+            swNotifySchedule.setChecked(prefs.isNotifyScheduleEnabled());
 
             int theme = prefs.getThemeMode();
             stylePillButton(btnThemeDark, theme == SmartFanPrefs.THEME_DARK);
@@ -915,6 +1033,16 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
+    private void updateExactAlarmWarning() {
+        int vis = FanScheduler.canScheduleExactAlarms(this) ? View.GONE : View.VISIBLE;
+        if (cardExactAlarmWarningRemote != null) {
+            cardExactAlarmWarningRemote.setVisibility(vis);
+        }
+        if (cardExactAlarmWarning != null) {
+            cardExactAlarmWarning.setVisibility(vis);
+        }
+    }
+
     private void updateBleWarning() {
         int ready = BleBeaconTransmitter.getInstance(this).checkReadiness();
         if (ready == BleBeaconTransmitter.ERR_PERMISSION_DENIED) {
@@ -1001,6 +1129,306 @@ public class MainActivity extends AppCompatActivity {
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText(label, text));
+        }
+    }
+
+    private void startRestartTicker() {
+        if (!restartTickerRunning) {
+            restartTickerRunning = true;
+            restartTickerHandler.postDelayed(restartTickerRunnable, 500L);
+        }
+    }
+
+    private void stopRestartTicker() {
+        restartTickerRunning = false;
+        restartTickerHandler.removeCallbacks(restartTickerRunnable);
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && !NotificationHelper.hasNotificationPermission(this)) {
+            permLauncher.launch(new String[] { Manifest.permission.POST_NOTIFICATIONS });
+        }
+    }
+
+    private void bindSchedules(FanDevice active) {
+        cardExactAlarmWarning.setVisibility(FanScheduler.canScheduleExactAlarms(this) ? View.GONE : View.VISIBLE);
+        llSchedulesContainer.removeAllViews();
+        List<ScheduleRule> schedules = prefs.getSchedules();
+        tvSchedulesEmpty.setVisibility(schedules.isEmpty() ? View.VISIBLE : View.GONE);
+        LayoutInflater inflater = LayoutInflater.from(this);
+
+        for (ScheduleRule rule : schedules) {
+            View card = inflater.inflate(R.layout.item_schedule_card, llSchedulesContainer, false);
+            TextView tvTime = card.findViewById(R.id.tvScheduleTime);
+            TextView tvAction = card.findViewById(R.id.tvScheduleAction);
+            TextView tvMeta = card.findViewById(R.id.tvScheduleMeta);
+            SwitchMaterial swEnabled = card.findViewById(R.id.swScheduleEnabled);
+            ImageButton btnDelete = card.findViewById(R.id.btnScheduleDelete);
+
+            FanDevice dev = prefs.findDeviceByIdOrName(rule.deviceId);
+            String actionLabel = CommandDispatcher.formatScheduleActionLabel(this, rule);
+            tvTime.setText(rule.formatTime());
+            tvAction.setText(actionLabel);
+
+            String meta = dev.name + " • " + formatDaysSummary(rule);
+            if (rule.notify) {
+                meta += " • " + getString(R.string.notif_badge);
+            }
+            tvMeta.setText(meta);
+
+            swEnabled.setChecked(rule.enabled);
+            swEnabled.setOnClickListener(v -> {
+                rule.enabled = swEnabled.isChecked();
+                prefs.upsertSchedule(rule);
+                FanScheduler.scheduleRule(this, rule);
+                CommandDispatcher.notifyStateChanged(this, active);
+            });
+
+            card.setOnClickListener(v -> showAddOrEditScheduleDialog(rule));
+            btnDelete.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setMessage(getString(R.string.schedule_delete_confirm, rule.formatTime()))
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.device_delete, (dlg, which) -> {
+                        prefs.deleteSchedule(rule.id);
+                        FanScheduler.cancelScheduleAlarm(this, rule.id);
+                        CommandDispatcher.notifyStateChanged(this, prefs.getActiveDevice());
+                        refreshActiveScreen();
+                    })
+                    .show());
+
+            llSchedulesContainer.addView(card);
+        }
+    }
+
+    private String formatDaysSummary(ScheduleRule rule) {
+        int mask = rule.daysMask & ScheduleRule.DAYS_EVERY_DAY;
+        if (mask == ScheduleRule.DAYS_ONCE) return getString(R.string.schedule_once);
+        if (mask == ScheduleRule.DAYS_EVERY_DAY) return getString(R.string.schedule_every_day);
+        if (mask == ScheduleRule.DAYS_WEEKDAYS) return getString(R.string.schedule_weekdays);
+
+        int[] dayRes = new int[] {
+                R.string.day_sun, R.string.day_mon, R.string.day_tue,
+                R.string.day_wed, R.string.day_thu, R.string.day_fri, R.string.day_sat
+        };
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 7; i++) {
+            if ((mask & (1 << i)) != 0) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(getString(dayRes[i]));
+            }
+        }
+        return sb.toString();
+    }
+
+    private void showAddOrEditScheduleDialog(ScheduleRule existing) {
+        float density = getResources().getDisplayMetrics().density;
+        int pad = (int) (18 * density);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(pad, pad / 2, pad, pad / 2);
+        scroll.addView(container);
+
+        TimePicker picker = new TimePicker(this);
+        picker.setIs24HourView(true);
+        picker.setHour(existing != null ? existing.hour : 22);
+        picker.setMinute(existing != null ? existing.minute : 0);
+        container.addView(picker);
+
+        List<FanDevice> devices = prefs.getDevices();
+        FanDevice active = prefs.getActiveDevice();
+        Spinner spDevice = new Spinner(this);
+        List<String> deviceLabels = new ArrayList<>();
+        int selectedDevIdx = 0;
+        String targetDevId = existing != null ? existing.deviceId : active.id;
+        for (int i = 0; i < devices.size(); i++) {
+            FanDevice d = devices.get(i);
+            deviceLabels.add(d.name + " (" + d.location + ")");
+            if (d.id.equals(targetDevId)) {
+                selectedDevIdx = i;
+            }
+        }
+        spDevice.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, deviceLabels));
+        spDevice.setSelection(selectedDevIdx);
+        if (devices.size() > 1) {
+            TextView tvDevLabel = new TextView(this);
+            tvDevLabel.setText(R.string.schedule_device_label);
+            tvDevLabel.setPadding(0, (int) (8 * density), 0, (int) (4 * density));
+            container.addView(tvDevLabel);
+            container.addView(spDevice);
+        }
+
+        final String[] actionValues = new String[] {
+                ScheduleRule.ACTION_FAN_ON,
+                ScheduleRule.ACTION_FAN_OFF,
+                ScheduleRule.ACTION_LIGHT_ON,
+                ScheduleRule.ACTION_LIGHT_OFF,
+                ScheduleRule.ACTION_ALL_OFF
+        };
+        String[] actionLabels = new String[] {
+                getString(R.string.action_fan_on),
+                getString(R.string.action_fan_off),
+                getString(R.string.action_light_on),
+                getString(R.string.action_light_off),
+                getString(R.string.action_all_off)
+        };
+        TextView tvActLabel = new TextView(this);
+        tvActLabel.setText(R.string.schedule_action_label);
+        tvActLabel.setPadding(0, (int) (10 * density), 0, (int) (4 * density));
+        container.addView(tvActLabel);
+
+        Spinner spAction = new Spinner(this);
+        spAction.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, actionLabels));
+        int actIdx = 0;
+        if (existing != null) {
+            for (int i = 0; i < actionValues.length; i++) {
+                if (actionValues[i].equals(existing.action)) {
+                    actIdx = i;
+                    break;
+                }
+            }
+        }
+        spAction.setSelection(actIdx);
+        container.addView(spAction);
+
+        LinearLayout speedBox = new LinearLayout(this);
+        speedBox.setOrientation(LinearLayout.VERTICAL);
+        TextView tvSpeedLbl = new TextView(this);
+        tvSpeedLbl.setText(R.string.schedule_speed_label);
+        tvSpeedLbl.setPadding(0, (int) (10 * density), 0, (int) (4 * density));
+        speedBox.addView(tvSpeedLbl);
+
+        String[] speedLabels = new String[] {
+                getString(R.string.schedule_speed_last),
+                getString(R.string.schedule_speed_num, 1),
+                getString(R.string.schedule_speed_num, 2),
+                getString(R.string.schedule_speed_num, 3),
+                getString(R.string.schedule_speed_num, 4),
+                getString(R.string.schedule_speed_num, 5),
+                getString(R.string.schedule_speed_num, 6)
+        };
+        Spinner spSpeed = new Spinner(this);
+        spSpeed.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, speedLabels));
+        spSpeed.setSelection(existing != null ? Math.max(0, Math.min(6, existing.fanSpeed)) : 0);
+        speedBox.addView(spSpeed);
+        container.addView(speedBox);
+
+        speedBox.setVisibility(ScheduleRule.ACTION_FAN_ON.equals(actionValues[actIdx]) ? View.VISIBLE : View.GONE);
+        spAction.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                speedBox.setVisibility(ScheduleRule.ACTION_FAN_ON.equals(actionValues[pos]) ? View.VISIBLE : View.GONE);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+
+        TextView tvRepLabel = new TextView(this);
+        tvRepLabel.setText(R.string.schedule_repeat_label);
+        tvRepLabel.setPadding(0, (int) (12 * density), 0, (int) (6 * density));
+        container.addView(tvRepLabel);
+
+        int initialMask = existing != null ? existing.daysMask : ScheduleRule.DAYS_EVERY_DAY;
+        final CheckBox[] dayChecks = new CheckBox[7];
+        int[] dayRes = new int[] {
+                R.string.day_sun, R.string.day_mon, R.string.day_tue,
+                R.string.day_wed, R.string.day_thu, R.string.day_fri, R.string.day_sat
+        };
+
+        LinearLayout presetRow = new LinearLayout(this);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button btnOnce = new Button(this);
+        btnOnce.setText(R.string.schedule_once);
+        btnOnce.setAllCaps(false);
+        btnOnce.setTextSize(12f);
+        stylePillButton(btnOnce, false);
+        Button btnDaily = new Button(this);
+        btnDaily.setText(R.string.schedule_every_day);
+        btnDaily.setAllCaps(false);
+        btnDaily.setTextSize(12f);
+        stylePillButton(btnDaily, false);
+        Button btnWeekdays = new Button(this);
+        btnWeekdays.setText(R.string.schedule_weekdays);
+        btnWeekdays.setAllCaps(false);
+        btnWeekdays.setTextSize(12f);
+        stylePillButton(btnWeekdays, false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins((int) (2 * density), 0, (int) (2 * density), 0);
+        presetRow.addView(btnOnce, lp);
+        presetRow.addView(btnDaily, lp);
+        presetRow.addView(btnWeekdays, lp);
+        container.addView(presetRow);
+
+        LinearLayout daysRow1 = new LinearLayout(this);
+        daysRow1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout daysRow2 = new LinearLayout(this);
+        daysRow2.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 7; i++) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(dayRes[i]);
+            cb.setChecked((initialMask & (1 << i)) != 0);
+            dayChecks[i] = cb;
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < 4) daysRow1.addView(cb, dLp);
+            else daysRow2.addView(cb, dLp);
+        }
+        container.addView(daysRow1);
+        container.addView(daysRow2);
+
+        btnOnce.setOnClickListener(v -> applyMaskToChecks(dayChecks, ScheduleRule.DAYS_ONCE));
+        btnDaily.setOnClickListener(v -> applyMaskToChecks(dayChecks, ScheduleRule.DAYS_EVERY_DAY));
+        btnWeekdays.setOnClickListener(v -> applyMaskToChecks(dayChecks, ScheduleRule.DAYS_WEEKDAYS));
+
+        SwitchMaterial swNotify = new SwitchMaterial(this);
+        swNotify.setText(R.string.schedule_notify_opt);
+        swNotify.setChecked(existing != null && existing.notify);
+        swNotify.setPadding(0, (int) (10 * density), 0, 0);
+        swNotify.setOnClickListener(v -> {
+            if (swNotify.isChecked()) requestNotificationPermissionIfNeeded();
+        });
+        container.addView(swNotify);
+
+        new AlertDialog.Builder(this)
+                .setTitle(existing == null ? R.string.schedule_add : R.string.schedule_edit)
+                .setView(scroll)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.save, (dlg, which) -> {
+                    ScheduleRule rule = existing != null ? existing : new ScheduleRule();
+                    if (TextUtils.isEmpty(rule.id)) {
+                        rule.id = java.util.UUID.randomUUID().toString();
+                    }
+                    rule.deviceId = devices.get(spDevice.getSelectedItemPosition()).id;
+                    rule.hour = picker.getHour();
+                    rule.minute = picker.getMinute();
+                    rule.action = actionValues[spAction.getSelectedItemPosition()];
+                    rule.fanSpeed = ScheduleRule.ACTION_FAN_ON.equals(rule.action)
+                            ? spSpeed.getSelectedItemPosition()
+                            : 0;
+                    int mask = 0;
+                    for (int i = 0; i < 7; i++) {
+                        if (dayChecks[i].isChecked()) {
+                            mask |= (1 << i);
+                        }
+                    }
+                    rule.daysMask = mask;
+                    rule.enabled = true;
+                    rule.notify = swNotify.isChecked();
+
+                    prefs.upsertSchedule(rule);
+                    FanScheduler.scheduleRule(this, rule);
+                    CommandDispatcher.notifyStateChanged(this, prefs.getActiveDevice());
+                    refreshActiveScreen();
+                })
+                .show();
+    }
+
+    private void applyMaskToChecks(CheckBox[] checks, int mask) {
+        for (int i = 0; i < checks.length; i++) {
+            checks[i].setChecked((mask & (1 << i)) != 0);
         }
     }
 }

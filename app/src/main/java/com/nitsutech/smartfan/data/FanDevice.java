@@ -57,6 +57,11 @@ public class FanDevice {
     public boolean showRgb = false;
     public boolean showAuxLight = false;
 
+    // 1-minute restart countdown state
+    public boolean restarting = false;
+    public long restartResumeAtMs = 0L;
+    public int restartTargetSpeed = 3;
+
     public long lastUpdatedMs = 0L;
 
     public FanDevice() {

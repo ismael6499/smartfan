@@ -44,6 +44,36 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <!-- Exact Alarm Permission Warning Card -->
+        <LinearLayout
+            android:id="@+id/cardExactAlarmWarningRemote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/schedule_exact_alarm_warning"
+                android:textColor="@color/sf_amber"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnGrantExactAlarmRemote"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_marginStart="8dp"
+                android:text="@string/ble_warning_action"
+                android:textSize="12sp" />
+        </LinearLayout>
+
         <!-- Hero Section: Pair/Unpair Left | Animated Fan Center | Master OFF/Aux Right -->
         <RelativeLayout
             android:layout_width="match_parent"
@@ -296,6 +326,49 @@
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
+            </LinearLayout>
+
+            <!-- Quick Restart (1 min OFF -> ON same speed) -->
+            <LinearLayout
+                android:id="@+id/rowFanRestart"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp">
+
+                <ImageView
+                    android:id="@+id/ivFanRestartIcon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@string/btn_fan_restart"
+                    android:src="@drawable/ic_restart"
+                    app:tint="@color/sf_accent" />
+
+                <TextView
+                    android:id="@+id/tvFanRestartLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="@string/btn_fan_restart"
+                    android:textColor="@color/sf_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvFanRestartAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/fan_restart_hint"
+                    android:textColor="@color/sf_accent"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
             <!-- Speed Row -->

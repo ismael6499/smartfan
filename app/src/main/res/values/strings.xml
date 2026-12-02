@@ -7,11 +7,13 @@
     <!-- Navigation & Top Bar -->
     <string name="cd_back">Back</string>
     <string name="cd_devices">Devices</string>
+    <string name="cd_schedules">Schedules</string>
     <string name="cd_shortcuts">Shortcuts</string>
     <string name="cd_settings">Settings</string>
     <string name="cd_fan_graphic">Fan blades graphic</string>
     <string name="cd_pair_help">Pairing help</string>
     <string name="title_devices">Devices</string>
+    <string name="title_schedules">Schedules</string>
     <string name="title_settings">Settings</string>
     <string name="title_shortcuts">Home Shortcuts</string>
     <string name="title_rgb">RGB Light</string>
@@ -61,6 +63,11 @@
     <string name="timer_4h">4 hours</string>
     <string name="timer_8h">8 hours</string>
     <string name="timer_minutes_unit">%1$d min</string>
+    <string name="btn_fan_restart">Restart Fan (1 min)</string>
+    <string name="fan_restart_hint">Fix noise</string>
+    <string name="fan_restarting_fmt">Restarting in %1$ds (Spd %2$d)</string>
+    <string name="fan_restart_cancel_btn">Cancel</string>
+    <string name="hero_restarting_fmt">Restart %1$ds • Light %2$s</string>
 
     <!-- Light Card -->
     <string name="section_light">Light</string>
@@ -101,6 +108,7 @@
     <string name="sc_light_toggle">Toggle Light</string>
     <string name="sc_all_off">All OFF</string>
     <string name="sc_night_light">Night Light</string>
+    <string name="sc_fan_restart">Restart Fan (1 min)</string>
     <string name="sc_speed_1">Fan Speed 1</string>
     <string name="sc_speed_2">Fan Speed 2</string>
     <string name="sc_speed_3">Fan Speed 3</string>
@@ -137,6 +145,9 @@
     <string name="ble_dur_600">600 ms (Fast)</string>
     <string name="ble_dur_900">900 ms (Balanced)</string>
     <string name="ble_dur_1200">1200 ms (Strong)</string>
+    <string name="settings_notifications_label">Notifications (off by default)</string>
+    <string name="settings_notify_restart">Notify during 1-min fan restart</string>
+    <string name="settings_notify_schedule">Notify when a schedule runs</string>
     <string name="settings_data_section">Backup &amp; Automation API</string>
     <string name="btn_export_backup">Export JSON Backup</string>
     <string name="btn_import_backup">Import JSON Backup</string>
@@ -145,7 +156,48 @@
     <string name="backup_import_hint">Paste exported JSON here</string>
     <string name="backup_import_ok">Backup restored</string>
     <string name="backup_import_fail">Invalid backup JSON</string>
-    <string name="api_docs_body">Action: com.nitsutech.smartfan.ACTION_COMMAND\nState Broadcast: com.nitsutech.smartfan.ACTION_STATE_CHANGED\n\nExtras:\n• action: fan_toggle | fan_on | fan_off | fan_speed | fan_speed_up | fan_speed_down | fan_mode | fan_shake | fan_reversal | fan_timer | light_toggle | light_on | light_off | light_ct | light_brightness | light_preset | night_light | aux_light | rgb | auto_color | meteor | all_off | select_device | get_state\n• value: e.g. \"4\", \"90\", \"night\", \"ff00aa\"\n• device: optional device ID or name\n\nADB Test:\nadb shell am broadcast -a com.nitsutech.smartfan.ACTION_COMMAND -n com.nitsutech.smartfan/.receiver.SmartFanCommandReceiver --es action fan_toggle</string>
+    <string name="api_docs_body">Action: com.nitsutech.smartfan.ACTION_COMMAND\nState Broadcast: com.nitsutech.smartfan.ACTION_STATE_CHANGED\n\nExtras:\n• action: fan_toggle | fan_on | fan_off | fan_speed | fan_speed_up | fan_speed_down | fan_mode | fan_shake | fan_reversal | fan_timer | fan_restart | fan_restart_cancel | light_toggle | light_on | light_off | light_ct | light_brightness | light_preset | night_light | aux_light | rgb | auto_color | meteor | all_off | select_device | get_state\n• value: e.g. \"4\", \"90\", \"night\", \"ff00aa\"\n• device: optional device ID or name\n\nADB Test:\nadb shell am broadcast -a com.nitsutech.smartfan.ACTION_COMMAND -n com.nitsutech.smartfan/.receiver.SmartFanCommandReceiver --es action fan_toggle</string>
+
+    <!-- Schedules & Notifications -->
+    <string name="schedules_hint">Schedule automatic ON/OFF commands at a set time. Requires Bluetooth ON and phone within range.</string>
+    <string name="schedules_empty">No schedules yet. Tap Add Schedule to create one.</string>
+    <string name="schedule_add">Add Schedule</string>
+    <string name="schedule_edit">Edit Schedule</string>
+    <string name="schedule_default_time">22:00</string>
+    <string name="schedule_exact_alarm_warning">Exact alarm permission is recommended so schedules run on time with the screen off.</string>
+    <string name="schedule_action_label">Action</string>
+    <string name="schedule_speed_label">Fan Speed</string>
+    <string name="schedule_speed_last">Last saved speed</string>
+    <string name="schedule_speed_num">Speed %1$d</string>
+    <string name="schedule_device_label">Device</string>
+    <string name="schedule_repeat_label">Repeat</string>
+    <string name="schedule_once">Once</string>
+    <string name="schedule_every_day">Every day</string>
+    <string name="schedule_weekdays">Mon–Fri</string>
+    <string name="schedule_notify_opt">Notify when this schedule runs</string>
+    <string name="schedule_delete_confirm">Delete schedule at %1$s?</string>
+    <string name="day_sun">Sun</string>
+    <string name="day_mon">Mon</string>
+    <string name="day_tue">Tue</string>
+    <string name="day_wed">Wed</string>
+    <string name="day_thu">Thu</string>
+    <string name="day_fri">Fri</string>
+    <string name="day_sat">Sat</string>
+    <string name="action_fan_on">Fan ON</string>
+    <string name="action_fan_on_spd">Fan ON (Spd %1$d)</string>
+    <string name="action_fan_off">Fan OFF</string>
+    <string name="action_light_on">Light ON</string>
+    <string name="action_light_off">Light OFF</string>
+    <string name="action_all_off">All OFF</string>
+    <string name="notif_channel_restart">Fan Restart</string>
+    <string name="notif_channel_schedule">Scheduled Actions</string>
+    <string name="notif_restart_title">Restarting %1$s</string>
+    <string name="notif_restart_body">Fan will turn back on at speed %1$d in 1 min</string>
+    <string name="notif_restart_done_title">%1$s restarted</string>
+    <string name="notif_restart_done_body">Fan turned back on at speed %1$d</string>
+    <string name="notif_schedule_title">%1$s • Scheduled</string>
+    <string name="notif_schedule_body">Executed %1$s at %2$s</string>
+    <string name="notif_badge">Notify</string>
     <string name="btn_copy">Copy</string>
     <string name="copied_to_clipboard">Copied to clipboard</string>
     <string name="ok">OK</string>

@@ -25,10 +25,13 @@ public class SmartFanPrefs {
 
     private static final String PREF_NAME = "smartfan_prefs";
     private static final String KEY_DEVICES_JSON = "devices_json";
+    private static final String KEY_SCHEDULES_JSON = "schedules_json";
     private static final String KEY_ACTIVE_DEVICE_ID = "active_device_id";
     private static final String KEY_SEQ_COUNTER = "seq_counter";
     private static final String KEY_THEME_MODE = "theme_mode";
     private static final String KEY_ADV_DURATION_MS = "adv_duration_ms";
+    private static final String KEY_NOTIFY_RESTART = "notify_restart";
+    private static final String KEY_NOTIFY_SCHEDULE = "notify_schedule";
 
     public static final String DEFAULT_SEED_ID = "default-fan";
 
@@ -38,6 +41,7 @@ public class SmartFanPrefs {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Type DEVICE_LIST_TYPE = new TypeToken<List<FanDevice>>() { }.getType();
+    private static final Type SCHEDULE_LIST_TYPE = new TypeToken<List<ScheduleRule>>() { }.getType();
 
     public static final class BackupPayload {
         public int version = 1;
@@ -45,7 +49,10 @@ public class SmartFanPrefs {
         public int seqCounter;
         public int themeMode = THEME_DARK;
         public int advDurationMs = 900;
+        public boolean notifyRestart = false;
+        public boolean notifySchedule = false;
         public List<FanDevice> devices = new ArrayList<>();
+        public List<ScheduleRule> schedules = new ArrayList<>();
     }
 
     private final Context context;
@@ -152,10 +159,102 @@ public class SmartFanPrefs {
                 if (deviceId.equals(getActiveDeviceId())) {
                     setActiveDeviceId(devices.get(0).id);
                 }
+                List<ScheduleRule> schedules = getSchedules();
+                boolean changed = schedules.removeIf(s -> deviceId.equals(s.deviceId));
+                if (changed) {
+                    saveSchedules(schedules);
+                }
                 return true;
             }
         }
         return false;
+    }
+
+    public synchronized List<ScheduleRule> getSchedules() {
+        String json = prefs.getString(KEY_SCHEDULES_JSON, null);
+        List<ScheduleRule> list = null;
+        if (!TextUtils.isEmpty(json)) {
+            try {
+                list = GSON.fromJson(json, SCHEDULE_LIST_TYPE);
+            } catch (Exception ignored) {
+            }
+        }
+        if (list == null) {
+            return new ArrayList<>();
+        }
+        list.sort((a, b) -> {
+            int cmp = Integer.compare(a.hour * 60 + a.minute, b.hour * 60 + b.minute);
+            if (cmp != 0) return cmp;
+            return String.valueOf(a.id).compareTo(String.valueOf(b.id));
+        });
+        return list;
+    }
+
+    public synchronized void saveSchedules(List<ScheduleRule> schedules) {
+        List<ScheduleRule> safe = schedules == null ? new ArrayList<>() : schedules;
+        prefs.edit().putString(KEY_SCHEDULES_JSON, GSON.toJson(safe)).commit();
+    }
+
+    public synchronized ScheduleRule findScheduleById(String id) {
+        if (TextUtils.isEmpty(id)) {
+            return null;
+        }
+        for (ScheduleRule r : getSchedules()) {
+            if (id.equals(r.id)) {
+                return r;
+            }
+        }
+        return null;
+    }
+
+    public synchronized void upsertSchedule(ScheduleRule rule) {
+        if (rule == null) {
+            return;
+        }
+        if (TextUtils.isEmpty(rule.id)) {
+            rule.id = java.util.UUID.randomUUID().toString();
+        }
+        rule.action = ScheduleRule.normalizeAction(rule.action);
+        rule.hour = Math.max(0, Math.min(23, rule.hour));
+        rule.minute = Math.max(0, Math.min(59, rule.minute));
+        rule.fanSpeed = Math.max(0, Math.min(6, rule.fanSpeed));
+        rule.daysMask = rule.daysMask & ScheduleRule.DAYS_EVERY_DAY;
+
+        List<ScheduleRule> list = getSchedules();
+        boolean replaced = false;
+        for (int i = 0; i < list.size(); i++) {
+            if (rule.id.equals(list.get(i).id)) {
+                list.set(i, rule);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            list.add(rule);
+        }
+        saveSchedules(list);
+    }
+
+    public synchronized boolean deleteSchedule(String id) {
+        if (TextUtils.isEmpty(id)) {
+            return false;
+        }
+        List<ScheduleRule> list = getSchedules();
+        boolean removed = list.removeIf(r -> id.equals(r.id));
+        if (removed) {
+            saveSchedules(list);
+        }
+        return removed;
+    }
+
+    public synchronized ScheduleRule toggleScheduleEnabled(String id) {
+        ScheduleRule target = findScheduleById(id);
+        if (target == null) {
+            return null;
+        }
+        target.enabled = !target.enabled;
+        upsertSchedule(target);
+        return target;
     }
 
     public synchronized FanDevice importOrReplaceDevice(
@@ -250,13 +349,32 @@ public class SmartFanPrefs {
         prefs.edit().putInt(KEY_ADV_DURATION_MS, clamped).commit();
     }
 
+    public boolean isNotifyRestartEnabled() {
+        return prefs.getBoolean(KEY_NOTIFY_RESTART, false);
+    }
+
+    public void setNotifyRestartEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_NOTIFY_RESTART, enabled).commit();
+    }
+
+    public boolean isNotifyScheduleEnabled() {
+        return prefs.getBoolean(KEY_NOTIFY_SCHEDULE, false);
+    }
+
+    public void setNotifyScheduleEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_NOTIFY_SCHEDULE, enabled).commit();
+    }
+
     public synchronized String exportBackupJson() {
         BackupPayload payload = new BackupPayload();
         payload.activeDeviceId = getActiveDeviceId();
         payload.seqCounter = getSeqCounter();
         payload.themeMode = getThemeMode();
         payload.advDurationMs = getAdvDurationMs();
+        payload.notifyRestart = isNotifyRestartEnabled();
+        payload.notifySchedule = isNotifyScheduleEnabled();
         payload.devices = getDevices();
+        payload.schedules = getSchedules();
         return GSON.toJson(payload);
     }
 
@@ -280,8 +398,25 @@ public class SmartFanPrefs {
                 d.speed = ISoundTekProtocol.clamp(d.speed, 1, 6);
                 d.brightness = ISoundTekProtocol.clamp(d.brightness, 10, 100);
                 d.colorTemp = ISoundTekProtocol.clamp(d.colorTemp, 0, 100);
+                d.restarting = false;
+                d.restartResumeAtMs = 0L;
             }
             saveDevices(payload.devices);
+            if (payload.schedules != null) {
+                List<ScheduleRule> validSchedules = new ArrayList<>();
+                for (ScheduleRule s : payload.schedules) {
+                    if (s == null) continue;
+                    if (TextUtils.isEmpty(s.id)) s.id = java.util.UUID.randomUUID().toString();
+                    if (TextUtils.isEmpty(s.deviceId)) s.deviceId = payload.devices.get(0).id;
+                    s.action = ScheduleRule.normalizeAction(s.action);
+                    s.hour = Math.max(0, Math.min(23, s.hour));
+                    s.minute = Math.max(0, Math.min(59, s.minute));
+                    s.fanSpeed = Math.max(0, Math.min(6, s.fanSpeed));
+                    s.daysMask = s.daysMask & ScheduleRule.DAYS_EVERY_DAY;
+                    validSchedules.add(s);
+                }
+                saveSchedules(validSchedules);
+            }
             if (!TextUtils.isEmpty(payload.activeDeviceId)) {
                 setActiveDeviceId(payload.activeDeviceId);
             } else {
@@ -292,6 +427,8 @@ public class SmartFanPrefs {
             }
             setThemeMode(payload.themeMode);
             setAdvDurationMs(payload.advDurationMs > 0 ? payload.advDurationMs : 900);
+            setNotifyRestartEnabled(payload.notifyRestart);
+            setNotifyScheduleEnabled(payload.notifySchedule);
             return true;
         } catch (Exception e) {
             return false;

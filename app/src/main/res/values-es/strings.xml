@@ -7,11 +7,13 @@
     <!-- Navigation & Top Bar -->
     <string name="cd_back">Volver</string>
     <string name="cd_devices">Dispositivos</string>
+    <string name="cd_schedules">Horarios</string>
     <string name="cd_shortcuts">Accesos directos</string>
     <string name="cd_settings">Ajustes</string>
     <string name="cd_fan_graphic">Gráfico del ventilador</string>
     <string name="cd_pair_help">Ayuda de emparejamiento</string>
     <string name="title_devices">Dispositivos</string>
+    <string name="title_schedules">Horarios</string>
     <string name="title_settings">Ajustes</string>
     <string name="title_shortcuts">Accesos en inicio</string>
     <string name="title_rgb">Luz RGB</string>
@@ -61,6 +63,11 @@
     <string name="timer_4h">4 horas</string>
     <string name="timer_8h">8 horas</string>
     <string name="timer_minutes_unit">%1$d min</string>
+    <string name="btn_fan_restart">Reiniciar Ventilador (1 min)</string>
+    <string name="fan_restart_hint">Quitar ruido</string>
+    <string name="fan_restarting_fmt">Reiniciando en %1$ds (Vel %2$d)</string>
+    <string name="fan_restart_cancel_btn">Cancelar</string>
+    <string name="hero_restarting_fmt">Reinicio %1$ds • Luz %2$s</string>
 
     <!-- Light Card -->
     <string name="section_light">Luz</string>
@@ -101,6 +108,7 @@
     <string name="sc_light_toggle">Alternar Luz</string>
     <string name="sc_all_off">Apagar Todo</string>
     <string name="sc_night_light">Luz Nocturna</string>
+    <string name="sc_fan_restart">Reiniciar Ventilador (1 min)</string>
     <string name="sc_speed_1">Velocidad 1</string>
     <string name="sc_speed_2">Velocidad 2</string>
     <string name="sc_speed_3">Velocidad 3</string>
@@ -137,6 +145,9 @@
     <string name="ble_dur_600">600 ms (Rápida)</string>
     <string name="ble_dur_900">900 ms (Equilibrada)</string>
     <string name="ble_dur_1200">1200 ms (Fuerte)</string>
+    <string name="settings_notifications_label">Notificaciones (apagadas por defecto)</string>
+    <string name="settings_notify_restart">Avisar durante el reinicio de 1 min</string>
+    <string name="settings_notify_schedule">Avisar al ejecutarse un horario</string>
     <string name="settings_data_section">Backup y API de automatización</string>
     <string name="btn_export_backup">Exportar Backup JSON</string>
     <string name="btn_import_backup">Importar Backup JSON</string>
@@ -145,7 +156,48 @@
     <string name="backup_import_hint">Pegá aquí el JSON exportado</string>
     <string name="backup_import_ok">Backup restaurado</string>
     <string name="backup_import_fail">JSON de backup inválido</string>
-    <string name="api_docs_body">Acción: com.nitsutech.smartfan.ACTION_COMMAND\nBroadcast de estado: com.nitsutech.smartfan.ACTION_STATE_CHANGED\n\nExtras:\n• action: fan_toggle | fan_on | fan_off | fan_speed | fan_speed_up | fan_speed_down | fan_mode | fan_shake | fan_reversal | fan_timer | light_toggle | light_on | light_off | light_ct | light_brightness | light_preset | night_light | aux_light | rgb | auto_color | meteor | all_off | select_device | get_state\n• value: ej. \"4\", \"90\", \"night\", \"ff00aa\"\n• device: ID o nombre opcional\n\nPrueba ADB:\nadb shell am broadcast -a com.nitsutech.smartfan.ACTION_COMMAND -n com.nitsutech.smartfan/.receiver.SmartFanCommandReceiver --es action fan_toggle</string>
+    <string name="api_docs_body">Acción: com.nitsutech.smartfan.ACTION_COMMAND\nBroadcast de estado: com.nitsutech.smartfan.ACTION_STATE_CHANGED\n\nExtras:\n• action: fan_toggle | fan_on | fan_off | fan_speed | fan_speed_up | fan_speed_down | fan_mode | fan_shake | fan_reversal | fan_timer | fan_restart | fan_restart_cancel | light_toggle | light_on | light_off | light_ct | light_brightness | light_preset | night_light | aux_light | rgb | auto_color | meteor | all_off | select_device | get_state\n• value: ej. \"4\", \"90\", \"night\", \"ff00aa\"\n• device: ID o nombre opcional\n\nPrueba ADB:\nadb shell am broadcast -a com.nitsutech.smartfan.ACTION_COMMAND -n com.nitsutech.smartfan/.receiver.SmartFanCommandReceiver --es action fan_toggle</string>
+
+    <!-- Horarios y Notificaciones -->
+    <string name="schedules_hint">Programá encendidos y apagados automáticos a una hora fija. Requiere Bluetooth activado y estar dentro del alcance.</string>
+    <string name="schedules_empty">Todavía no hay horarios. Tocá Agregar Horario para crear uno.</string>
+    <string name="schedule_add">Agregar Horario</string>
+    <string name="schedule_edit">Editar Horario</string>
+    <string name="schedule_default_time">22:00</string>
+    <string name="schedule_exact_alarm_warning">Se recomienda el permiso de alarmas exactas para que los horarios se ejecuten a tiempo con la pantalla apagada.</string>
+    <string name="schedule_action_label">Acción</string>
+    <string name="schedule_speed_label">Velocidad del ventilador</string>
+    <string name="schedule_speed_last">Última velocidad guardada</string>
+    <string name="schedule_speed_num">Velocidad %1$d</string>
+    <string name="schedule_device_label">Dispositivo</string>
+    <string name="schedule_repeat_label">Repetir</string>
+    <string name="schedule_once">Una vez</string>
+    <string name="schedule_every_day">Todos los días</string>
+    <string name="schedule_weekdays">Lun–Vie</string>
+    <string name="schedule_notify_opt">Notificar al ejecutarse este horario</string>
+    <string name="schedule_delete_confirm">¿Eliminar el horario de las %1$s?</string>
+    <string name="day_sun">Dom</string>
+    <string name="day_mon">Lun</string>
+    <string name="day_tue">Mar</string>
+    <string name="day_wed">Mié</string>
+    <string name="day_thu">Jue</string>
+    <string name="day_fri">Vie</string>
+    <string name="day_sat">Sáb</string>
+    <string name="action_fan_on">Ventilador ON</string>
+    <string name="action_fan_on_spd">Ventilador ON (Vel %1$d)</string>
+    <string name="action_fan_off">Ventilador OFF</string>
+    <string name="action_light_on">Luz ON</string>
+    <string name="action_light_off">Luz OFF</string>
+    <string name="action_all_off">Todo OFF</string>
+    <string name="notif_channel_restart">Reinicio del ventilador</string>
+    <string name="notif_channel_schedule">Horarios programados</string>
+    <string name="notif_restart_title">Reiniciando %1$s</string>
+    <string name="notif_restart_body">El ventilador volverá a velocidad %1$d en 1 min</string>
+    <string name="notif_restart_done_title">%1$s reiniciado</string>
+    <string name="notif_restart_done_body">Ventilador encendido en velocidad %1$d</string>
+    <string name="notif_schedule_title">%1$s • Horario</string>
+    <string name="notif_schedule_body">Se ejecutó %1$s a las %2$s</string>
+    <string name="notif_badge">Aviso</string>
     <string name="btn_copy">Copiar</string>
     <string name="copied_to_clipboard">Copiado al portapapeles</string>
     <string name="ok">Aceptar</string>

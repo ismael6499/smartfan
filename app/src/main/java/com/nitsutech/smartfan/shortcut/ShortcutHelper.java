@@ -48,6 +48,7 @@ public final class ShortcutHelper {
         list.add(new ShortcutPreset("light_toggle", R.string.sc_light_toggle, CommandDispatcher.CMD_LIGHT_TOGGLE, "", R.drawable.ic_shortcut_light));
         list.add(new ShortcutPreset("all_off", R.string.sc_all_off, CommandDispatcher.CMD_ALL_OFF, "", R.drawable.ic_shortcut_power));
         list.add(new ShortcutPreset("night_light", R.string.sc_night_light, CommandDispatcher.CMD_NIGHT_LIGHT, "", R.drawable.ic_shortcut_night));
+        list.add(new ShortcutPreset("fan_restart", R.string.sc_fan_restart, CommandDispatcher.CMD_FAN_RESTART, "", R.drawable.ic_shortcut_restart));
         list.add(new ShortcutPreset("speed_1", R.string.sc_speed_1, CommandDispatcher.CMD_FAN_SPEED, "1", R.drawable.ic_shortcut_fan));
         list.add(new ShortcutPreset("speed_2", R.string.sc_speed_2, CommandDispatcher.CMD_FAN_SPEED, "2", R.drawable.ic_shortcut_fan));
         list.add(new ShortcutPreset("speed_3", R.string.sc_speed_3, CommandDispatcher.CMD_FAN_SPEED, "3", R.drawable.ic_shortcut_fan));

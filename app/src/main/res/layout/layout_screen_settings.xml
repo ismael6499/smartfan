@@ -271,6 +271,29 @@
                     android:text="@string/ble_dur_1200"
                     android:textSize="11sp" />
             </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="@string/settings_notifications_label"
+                android:textColor="@color/sf_text_secondary"
+                android:textSize="12sp" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swNotifyRestart"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/settings_notify_restart"
+                android:textColor="@color/sf_text_primary" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swNotifySchedule"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_notify_schedule"
+                android:textColor="@color/sf_text_primary" />
         </LinearLayout>
 
         <!-- Backup & API -->

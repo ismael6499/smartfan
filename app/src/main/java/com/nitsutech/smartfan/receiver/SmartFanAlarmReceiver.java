@@ -14,7 +14,7 @@ import com.nitsutech.smartfan.engine.FanScheduler;
  */
 public class SmartFanAlarmReceiver extends BroadcastReceiver {
 
-    private static final long WAKE_LOCK_TIMEOUT_MS = 4500L;
+    private static final long WAKE_LOCK_TIMEOUT_MS = 6000L;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -36,6 +36,8 @@ public class SmartFanAlarmReceiver extends BroadcastReceiver {
         } else if (FanScheduler.ACTION_SCHEDULE_TRIGGER.equals(action)) {
             String scheduleId = intent.getStringExtra(FanScheduler.EXTRA_SCHEDULE_ID);
             CommandDispatcher.executeScheduledRule(context, scheduleId);
+        } else if (FanScheduler.ACTION_TIMER_TRIGGER.equals(action)) {
+            CommandDispatcher.executeTimerTrigger(context);
         }
     }
 }

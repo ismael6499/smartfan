@@ -32,6 +32,11 @@ public class SmartFanPrefs {
     private static final String KEY_ADV_DURATION_MS = "adv_duration_ms";
     private static final String KEY_NOTIFY_RESTART = "notify_restart";
     private static final String KEY_NOTIFY_SCHEDULE = "notify_schedule";
+    private static final String KEY_TIMER_END_MS = "timer_end_ms";
+    private static final String KEY_TIMER_ACTION = "timer_action";
+    private static final String KEY_TIMER_DEVICE_ID = "timer_device_id";
+    private static final String KEY_TIMER_CUSTOM_MINS = "timer_custom_minutes";
+    private static final String KEY_TIMER_PRESETS = "timer_presets";
 
     public static final String DEFAULT_SEED_ID = "default-fan";
 
@@ -51,6 +56,8 @@ public class SmartFanPrefs {
         public int advDurationMs = 900;
         public boolean notifyRestart = false;
         public boolean notifySchedule = false;
+        public int timerCustomMinutes = 45;
+        public int[] timerPresets = new int[]{30, 60, 90};
         public List<FanDevice> devices = new ArrayList<>();
         public List<ScheduleRule> schedules = new ArrayList<>();
     }
@@ -365,6 +372,100 @@ public class SmartFanPrefs {
         prefs.edit().putBoolean(KEY_NOTIFY_SCHEDULE, enabled).commit();
     }
 
+    public long getTimerEndAtMs() {
+        return prefs.getLong(KEY_TIMER_END_MS, 0L);
+    }
+
+    public boolean isTimerActive() {
+        return getTimerEndAtMs() > System.currentTimeMillis();
+    }
+
+    public String getTimerAction() {
+        String act = prefs.getString(KEY_TIMER_ACTION, "");
+        return "on".equalsIgnoreCase(act) ? "on" : "off";
+    }
+
+    public String getTimerDeviceId() {
+        return prefs.getString(KEY_TIMER_DEVICE_ID, "");
+    }
+
+    public void setTimer(long endAtMs, String action, String deviceId) {
+        String normAction = "on".equalsIgnoreCase(action) ? "on" : "off";
+        prefs.edit()
+                .putLong(KEY_TIMER_END_MS, Math.max(0L, endAtMs))
+                .putString(KEY_TIMER_ACTION, normAction)
+                .putString(KEY_TIMER_DEVICE_ID, deviceId == null ? "" : deviceId)
+                .commit();
+    }
+
+    public void clearTimer() {
+        prefs.edit()
+                .putLong(KEY_TIMER_END_MS, 0L)
+                .putString(KEY_TIMER_ACTION, "")
+                .putString(KEY_TIMER_DEVICE_ID, "")
+                .commit();
+    }
+
+    public static int clampTimerMinutes(int minutes) {
+        return Math.max(1, Math.min(1440, minutes));
+    }
+
+    public int getTimerCustomMinutes() {
+        return clampTimerMinutes(prefs.getInt(KEY_TIMER_CUSTOM_MINS, 45));
+    }
+
+    public void setTimerCustomMinutes(int minutes) {
+        prefs.edit().putInt(KEY_TIMER_CUSTOM_MINS, clampTimerMinutes(minutes)).commit();
+    }
+
+    public int[] getTimerPresets() {
+        String raw = prefs.getString(KEY_TIMER_PRESETS, null);
+        if (!TextUtils.isEmpty(raw)) {
+            List<Integer> parsed = new ArrayList<>();
+            for (String part : raw.split(",")) {
+                try {
+                    int val = Integer.parseInt(part.trim());
+                    if (val >= 1 && val <= 1440) {
+                        parsed.add(val);
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            if (!parsed.isEmpty()) {
+                int[] arr = new int[parsed.size()];
+                for (int i = 0; i < parsed.size(); i++) {
+                    arr[i] = parsed.get(i);
+                }
+                return arr;
+            }
+        }
+        return new int[]{30, 60, 90};
+    }
+
+    public void setTimerPresets(int[] presets) {
+        if (presets == null || presets.length == 0) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int p : presets) {
+            int clamped = clampTimerMinutes(p);
+            if (sb.length() > 0) sb.append(',');
+            sb.append(clamped);
+        }
+        prefs.edit().putString(KEY_TIMER_PRESETS, sb.toString()).commit();
+    }
+
+    public void setTimerPresets(List<Integer> presets) {
+        if (presets == null || presets.isEmpty()) {
+            return;
+        }
+        int[] arr = new int[presets.size()];
+        for (int i = 0; i < presets.size(); i++) {
+            arr[i] = presets.get(i);
+        }
+        setTimerPresets(arr);
+    }
+
     public synchronized String exportBackupJson() {
         BackupPayload payload = new BackupPayload();
         payload.activeDeviceId = getActiveDeviceId();
@@ -373,6 +474,8 @@ public class SmartFanPrefs {
         payload.advDurationMs = getAdvDurationMs();
         payload.notifyRestart = isNotifyRestartEnabled();
         payload.notifySchedule = isNotifyScheduleEnabled();
+        payload.timerCustomMinutes = getTimerCustomMinutes();
+        payload.timerPresets = getTimerPresets();
         payload.devices = getDevices();
         payload.schedules = getSchedules();
         return GSON.toJson(payload);
@@ -429,6 +532,12 @@ public class SmartFanPrefs {
             setAdvDurationMs(payload.advDurationMs > 0 ? payload.advDurationMs : 900);
             setNotifyRestartEnabled(payload.notifyRestart);
             setNotifyScheduleEnabled(payload.notifySchedule);
+            if (payload.timerCustomMinutes >= 1) {
+                setTimerCustomMinutes(payload.timerCustomMinutes);
+            }
+            if (payload.timerPresets != null && payload.timerPresets.length > 0) {
+                setTimerPresets(payload.timerPresets);
+            }
             return true;
         } catch (Exception e) {
             return false;

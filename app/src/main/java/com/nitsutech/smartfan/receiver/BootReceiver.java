@@ -42,5 +42,12 @@ public class BootReceiver extends BroadcastReceiver {
             prefs.saveDevices(devices);
         }
         FanScheduler.rescheduleAllSchedules(context);
+
+        long timerEndAtMs = prefs.getTimerEndAtMs();
+        if (timerEndAtMs > now) {
+            FanScheduler.scheduleTimer(context, timerEndAtMs);
+        } else if (timerEndAtMs > 0L) {
+            prefs.clearTimer();
+        }
     }
 }

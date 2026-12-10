@@ -8,6 +8,7 @@ import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.View;
@@ -33,7 +34,9 @@ import com.nitsutech.smartfan.wear.WearProtocol;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -49,6 +52,7 @@ public class WearMainActivity extends AppCompatActivity {
     private static final int SCREEN_DEVICES = 3;
     private static final int SCREEN_SCHEDULES = 4;
     private static final int SCREEN_SCHEDULE_ADD = 5;
+    private static final int SCREEN_TIMER = 6;
 
     private static final Gson GSON = new Gson();
     private static final String[] SCHED_ACTIONS = new String[] {
@@ -67,6 +71,7 @@ public class WearMainActivity extends AppCompatActivity {
     private View screenDevices;
     private View screenSchedules;
     private View screenScheduleAdd;
+    private View screenTimer;
 
     private TextView tvDeviceName;
     private TextView tvSummary;
@@ -74,6 +79,19 @@ public class WearMainActivity extends AppCompatActivity {
     private Button btnFanRestart;
     private TextView tvSpeed;
     private Button btnLightToggle;
+    private Button btnNavTimer;
+
+    // Timer screen views
+    private TextView tvTimerStatus;
+    private Button btnTimerAction;
+    private LinearLayout llTimerPresets;
+    private int[] renderedTimerPresets = null;
+    private final List<Button> renderedPresetButtons = new ArrayList<>();
+    private TextView tvTimerCustom;
+    private Button btnTimerStartCustom;
+    private Button btnTimerCancel;
+    private String draftTimerAction = "off";
+    private int draftCustomMinutes = 45;
 
     private Button btnLightY;
     private Button btnLightN;
@@ -126,6 +144,31 @@ public class WearMainActivity extends AppCompatActivity {
         }
     };
 
+    private final Handler timerTickerHandler = new Handler(Looper.getMainLooper());
+    private boolean timerTickerRunning = false;
+    private final Runnable timerTickerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            boolean hasActiveTimer = state.timerEndAtMs > 0L;
+            if (!hasActiveTimer && currentScreen != SCREEN_TIMER) {
+                timerTickerRunning = false;
+                return;
+            }
+            if (hasActiveTimer && System.currentTimeMillis() >= state.timerEndAtMs) {
+                timerTickerRunning = false;
+                state.fanOn = "on".equals(state.timerAction);
+                state.timerEndAtMs = 0L;
+                state.timerAction = "";
+                prefs.saveState(state);
+                WatchDataClient.requestSync(WearMainActivity.this);
+                renderScreen();
+                return;
+            }
+            renderScreen();
+            timerTickerHandler.postDelayed(this, 1000L);
+        }
+    };
+
     private final Deque<Integer> backStack = new ArrayDeque<>();
     private int currentScreen = SCREEN_MAIN;
     private GestureDetector swipeBackDetector;
@@ -134,6 +177,7 @@ public class WearMainActivity extends AppCompatActivity {
         @Override
         public void onReceive(Context context, Intent intent) {
             state = prefs.getState();
+            syncCustomTimerFromState();
             renderScreen();
         }
     };
@@ -145,6 +189,8 @@ public class WearMainActivity extends AppCompatActivity {
 
         prefs = new WatchPrefsManager(this);
         state = prefs.getState();
+        draftCustomMinutes = prefs.getCustomTimerMinutes();
+        syncCustomTimerFromState();
 
         bindViews();
         wireEvents();
@@ -160,6 +206,7 @@ public class WearMainActivity extends AppCompatActivity {
         IntentFilter f = new IntentFilter(WatchWearListenerService.ACTION_WEAR_STATE_UPDATED);
         ContextCompat.registerReceiver(this, syncReceiver, f, ContextCompat.RECEIVER_NOT_EXPORTED);
         state = prefs.getState();
+        syncCustomTimerFromState();
         WatchDataClient.requestSync(this);
         renderScreen();
     }
@@ -168,6 +215,7 @@ public class WearMainActivity extends AppCompatActivity {
     protected void onStop() {
         super.onStop();
         stopRestartTicker();
+        stopTimerTicker();
         try {
             unregisterReceiver(syncReceiver);
         } catch (Exception ignored) {
@@ -204,6 +252,7 @@ public class WearMainActivity extends AppCompatActivity {
         screenDevices = findViewById(R.id.wearScreenDevices);
         screenSchedules = findViewById(R.id.wearScreenSchedules);
         screenScheduleAdd = findViewById(R.id.wearScreenScheduleAdd);
+        screenTimer = findViewById(R.id.wearScreenTimer);
 
         tvDeviceName = findViewById(R.id.tvWearDeviceName);
         tvSummary = findViewById(R.id.tvWearSummary);
@@ -211,6 +260,14 @@ public class WearMainActivity extends AppCompatActivity {
         btnFanRestart = findViewById(R.id.btnWearFanRestart);
         tvSpeed = findViewById(R.id.tvWearSpeed);
         btnLightToggle = findViewById(R.id.btnWearLightToggle);
+        btnNavTimer = findViewById(R.id.btnWearNavTimer);
+
+        tvTimerStatus = findViewById(R.id.tvWearTimerStatus);
+        btnTimerAction = findViewById(R.id.btnWearTimerAction);
+        llTimerPresets = findViewById(R.id.llWearTimerPresets);
+        tvTimerCustom = findViewById(R.id.tvWearTimerCustom);
+        btnTimerStartCustom = findViewById(R.id.btnWearTimerStartCustom);
+        btnTimerCancel = findViewById(R.id.btnWearTimerCancel);
 
         btnLightY = findViewById(R.id.btnWearLightY);
         btnLightN = findViewById(R.id.btnWearLightN);
@@ -290,10 +347,34 @@ public class WearMainActivity extends AppCompatActivity {
             send("all_off", "");
         });
 
+        btnNavTimer.setOnClickListener(v -> {
+            if (state.timerEndAtMs > System.currentTimeMillis()) {
+                draftTimerAction = "on".equals(state.timerAction) ? "on" : "off";
+            } else {
+                draftTimerAction = state.fanOn ? "off" : "on";
+            }
+            navigateTo(SCREEN_TIMER);
+        });
         findViewById(R.id.btnWearNavLight).setOnClickListener(v -> navigateTo(SCREEN_LIGHT));
         findViewById(R.id.btnWearNavModes).setOnClickListener(v -> navigateTo(SCREEN_MODES));
         findViewById(R.id.btnWearNavSchedules).setOnClickListener(v -> navigateTo(SCREEN_SCHEDULES));
         findViewById(R.id.btnWearNavDevices).setOnClickListener(v -> navigateTo(SCREEN_DEVICES));
+
+        btnTimerAction.setOnClickListener(v -> {
+            draftTimerAction = "off".equals(draftTimerAction) ? "on" : "off";
+            renderTimerScreen();
+        });
+        findViewById(R.id.btnWearCustomMinus5).setOnClickListener(v -> adjustCustomMinutes(-5));
+        findViewById(R.id.btnWearCustomMinus1).setOnClickListener(v -> adjustCustomMinutes(-1));
+        findViewById(R.id.btnWearCustomPlus1).setOnClickListener(v -> adjustCustomMinutes(1));
+        findViewById(R.id.btnWearCustomPlus5).setOnClickListener(v -> adjustCustomMinutes(5));
+        btnTimerStartCustom.setOnClickListener(v -> startTimer(draftCustomMinutes, true));
+        btnTimerCancel.setOnClickListener(v -> {
+            state.timerEndAtMs = 0L;
+            state.timerAction = "";
+            stopTimerTicker();
+            send("timer_cancel", "");
+        });
 
         btnLightY.setOnClickListener(v -> applyPreset(0, state.brightness, 0));
         btnLightN.setOnClickListener(v -> applyPreset(1, state.brightness, 50));
@@ -335,22 +416,6 @@ public class WearMainActivity extends AppCompatActivity {
             clearOptimisticRestart();
             state.reversal = !state.reversal;
             send("fan_reversal", "");
-        });
-
-        findViewById(R.id.btnWearTimer1h).setOnClickListener(v -> {
-            clearOptimisticRestart();
-            state.timerMinutes = 60;
-            send("fan_timer", "60");
-        });
-        findViewById(R.id.btnWearTimer2h).setOnClickListener(v -> {
-            clearOptimisticRestart();
-            state.timerMinutes = 120;
-            send("fan_timer", "120");
-        });
-        findViewById(R.id.btnWearTimerOff).setOnClickListener(v -> {
-            clearOptimisticRestart();
-            state.timerMinutes = 0;
-            send("fan_timer", "0");
         });
 
         findViewById(R.id.btnWearScheduleAdd).setOnClickListener(v -> {
@@ -412,6 +477,7 @@ public class WearMainActivity extends AppCompatActivity {
 
         findViewById(R.id.btnWearBackFromLight).setOnClickListener(v -> navigateBack());
         findViewById(R.id.btnWearBackFromModes).setOnClickListener(v -> navigateBack());
+        findViewById(R.id.btnWearBackFromTimer).setOnClickListener(v -> navigateBack());
         findViewById(R.id.btnWearBackFromDevices).setOnClickListener(v -> navigateBack());
         findViewById(R.id.btnWearBackFromSchedules).setOnClickListener(v -> navigateBack());
         findViewById(R.id.btnWearBackFromScheduleAdd).setOnClickListener(v -> navigateBack());
@@ -498,6 +564,7 @@ public class WearMainActivity extends AppCompatActivity {
         screenDevices.setVisibility(currentScreen == SCREEN_DEVICES ? View.VISIBLE : View.GONE);
         screenSchedules.setVisibility(currentScreen == SCREEN_SCHEDULES ? View.VISIBLE : View.GONE);
         screenScheduleAdd.setVisibility(currentScreen == SCREEN_SCHEDULE_ADD ? View.VISIBLE : View.GONE);
+        screenTimer.setVisibility(currentScreen == SCREEN_TIMER ? View.VISIBLE : View.GONE);
         swipeRoot.setSwipeable(currentScreen == SCREEN_MAIN);
 
         tvDeviceName.setText(state.name);
@@ -530,6 +597,31 @@ public class WearMainActivity extends AppCompatActivity {
         btnLightToggle.setText(state.lightOn ? R.string.wear_light_on : R.string.wear_light_off);
         tintButton(btnLightToggle, state.lightOn ? R.color.wear_amber : R.color.wear_surface);
 
+        btnNavTimer.setVisibility(!state.isLightOnly && state.showTimer ? View.VISIBLE : View.GONE);
+        long timerRemMs = state.timerEndAtMs - System.currentTimeMillis();
+        if (state.timerEndAtMs > 0L && timerRemMs > 0L) {
+            String fmt = formatCountdown(timerRemMs);
+            String triggerAt = formatTriggerAtMs(state.timerEndAtMs);
+            boolean isOn = "on".equals(state.timerAction);
+            btnNavTimer.setText(getString(
+                    isOn ? R.string.wear_nav_timer_on_fmt : R.string.wear_nav_timer_off_fmt, fmt, triggerAt));
+            tintButton(btnNavTimer, isOn ? R.color.wear_accent : R.color.wear_amber);
+            startTimerTicker();
+        } else {
+            btnNavTimer.setText(R.string.wear_nav_timer);
+            tintButton(btnNavTimer, R.color.wear_surface);
+            if (currentScreen != SCREEN_TIMER) {
+                stopTimerTicker();
+            } else {
+                startTimerTicker();
+            }
+            if (state.timerEndAtMs > 0L) {
+                state.timerEndAtMs = 0L;
+                state.timerAction = "";
+                WatchDataClient.requestSync(this);
+            }
+        }
+
         tintButton(btnLightY, state.lightMode == 0 ? R.color.wear_amber : R.color.wear_surface);
         tintButton(btnLightN, state.lightMode == 1 ? R.color.wear_amber : R.color.wear_surface);
         tintButton(btnLightW, state.lightMode == 2 ? R.color.wear_amber : R.color.wear_surface);
@@ -548,7 +640,164 @@ public class WearMainActivity extends AppCompatActivity {
             renderSchedulesList();
         } else if (currentScreen == SCREEN_SCHEDULE_ADD) {
             renderScheduleAdd();
+        } else if (currentScreen == SCREEN_TIMER) {
+            renderTimerScreen();
         }
+    }
+
+    private void syncCustomTimerFromState() {
+        if (state != null && state.timerCustomMinutes >= 1 && state.timerCustomMinutes <= 1440) {
+            int lastSynced = prefs.getLastSyncedCustomTimerMinutes();
+            if (state.timerCustomMinutes != lastSynced) {
+                prefs.setLastSyncedCustomTimerMinutes(state.timerCustomMinutes);
+                prefs.setCustomTimerMinutes(state.timerCustomMinutes);
+                draftCustomMinutes = state.timerCustomMinutes;
+            }
+        }
+    }
+
+    private int[] getTimerPresets() {
+        int[] defaults = new int[]{30, 60, 90};
+        if (state == null || state.timerPresets == null || state.timerPresets.length == 0) {
+            return defaults;
+        }
+        List<Integer> valid = new ArrayList<>();
+        for (int val : state.timerPresets) {
+            if (val >= 1 && val <= 1440) {
+                valid.add(val);
+            }
+        }
+        if (valid.isEmpty()) {
+            return defaults;
+        }
+        int[] res = new int[valid.size()];
+        for (int i = 0; i < valid.size(); i++) {
+            res[i] = valid.get(i);
+        }
+        return res;
+    }
+
+    private void adjustCustomMinutes(int delta) {
+        draftCustomMinutes = WatchPrefsManager.clampTimerMinutes(draftCustomMinutes + delta);
+        prefs.setCustomTimerMinutes(draftCustomMinutes);
+        renderTimerScreen();
+    }
+
+    private void startTimer(int minutes, boolean isCustom) {
+        int clamped = WatchPrefsManager.clampTimerMinutes(minutes);
+        if (isCustom) {
+            prefs.setCustomTimerMinutes(clamped);
+            prefs.setLastSyncedCustomTimerMinutes(clamped);
+            state.timerCustomMinutes = clamped;
+        }
+        state.timerEndAtMs = System.currentTimeMillis() + clamped * 60_000L;
+        state.timerAction = draftTimerAction;
+        send("timer_set", draftTimerAction + ":" + clamped + (isCustom ? ":custom" : ""));
+    }
+
+    private void renderTimerScreen() {
+        long remMs = state.timerEndAtMs - System.currentTimeMillis();
+        boolean active = state.timerEndAtMs > 0L && remMs > 0L;
+        if (active) {
+            boolean isOn = "on".equals(state.timerAction);
+            tvTimerStatus.setText(getString(
+                    isOn ? R.string.wear_timer_running_on_fmt : R.string.wear_timer_running_off_fmt,
+                    formatCountdown(remMs),
+                    formatTriggerAtMs(state.timerEndAtMs)));
+            tvTimerStatus.setTextColor(ContextCompat.getColor(this, isOn ? R.color.wear_accent : R.color.wear_amber));
+            btnTimerCancel.setVisibility(View.VISIBLE);
+        } else {
+            tvTimerStatus.setText(R.string.wear_timer_none);
+            tvTimerStatus.setTextColor(ContextCompat.getColor(this, R.color.wear_sub));
+            btnTimerCancel.setVisibility(View.GONE);
+        }
+
+        boolean draftOn = "on".equals(draftTimerAction);
+        btnTimerAction.setText(draftOn ? R.string.wear_timer_act_on : R.string.wear_timer_act_off);
+        tintButton(btnTimerAction, draftOn ? R.color.wear_accent : R.color.wear_amber);
+
+        int[] presets = getTimerPresets();
+        if (!Arrays.equals(renderedTimerPresets, presets)) {
+            renderedTimerPresets = presets.clone();
+            renderedPresetButtons.clear();
+            llTimerPresets.removeAllViews();
+            float density = getResources().getDisplayMetrics().density;
+            int cols = 3;
+            for (int rowStart = 0; rowStart < presets.length; rowStart += cols) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setWeightSum(cols);
+                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (rowStart > 0) {
+                    rowLp.topMargin = (int) (4 * density);
+                }
+                row.setLayoutParams(rowLp);
+
+                int rowEnd = Math.min(presets.length, rowStart + cols);
+                for (int i = rowStart; i < rowEnd; i++) {
+                    final int mins = presets[i];
+                    Button btn = new Button(this);
+                    btn.setAllCaps(false);
+                    btn.setMaxLines(2);
+                    btn.setTextSize(11f);
+                    btn.setPadding((int) (2 * density), 0, (int) (2 * density), 0);
+                    tintButton(btn, R.color.wear_surface);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            0, (int) (48 * density), 1f);
+                    if (i < rowEnd - 1) {
+                        lp.setMarginEnd((int) (3 * density));
+                    }
+                    btn.setLayoutParams(lp);
+                    btn.setOnClickListener(v -> startTimer(mins, false));
+                    renderedPresetButtons.add(btn);
+                    row.addView(btn);
+                }
+                llTimerPresets.addView(row);
+            }
+        }
+        for (int i = 0; i < presets.length && i < renderedPresetButtons.size(); i++) {
+            renderedPresetButtons.get(i).setText(
+                    getString(R.string.wear_timer_preset_fmt, presets[i], formatTriggerAtFromNow(presets[i])));
+        }
+
+        String customTriggerAt = formatTriggerAtFromNow(draftCustomMinutes);
+        tvTimerCustom.setText(getString(R.string.wear_timer_custom_fmt, draftCustomMinutes, customTriggerAt));
+        btnTimerStartCustom.setText(getString(R.string.wear_timer_start_custom, draftCustomMinutes, customTriggerAt));
+        tintButton(btnTimerStartCustom, R.color.wear_accent);
+    }
+
+    private static String formatTriggerAtFromNow(int minutes) {
+        return formatTriggerAtMs(System.currentTimeMillis() + minutes * 60_000L);
+    }
+
+    private static String formatTriggerAtMs(long epochMs) {
+        return java.time.Instant.ofEpochMilli(epochMs)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+    }
+
+    private void startTimerTicker() {
+        if (!timerTickerRunning) {
+            timerTickerRunning = true;
+            timerTickerHandler.postDelayed(timerTickerRunnable, 1000L);
+        }
+    }
+
+    private void stopTimerTicker() {
+        timerTickerRunning = false;
+        timerTickerHandler.removeCallbacks(timerTickerRunnable);
+    }
+
+    private static String formatCountdown(long remMs) {
+        long totalSec = Math.max(1L, (remMs + 999L) / 1000L);
+        long hrs = totalSec / 3600L;
+        long mins = (totalSec % 3600L) / 60L;
+        long secs = totalSec % 60L;
+        if (hrs > 0L) {
+            return String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs);
+        }
+        return String.format(Locale.US, "%02d:%02d", mins, secs);
     }
 
     private void clearOptimisticRestart() {

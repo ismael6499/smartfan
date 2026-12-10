@@ -23,9 +23,12 @@ public final class FanScheduler {
 
     public static final String ACTION_RESTART_RESUME = "com.nitsutech.smartfan.ALARM_RESTART_RESUME";
     public static final String ACTION_SCHEDULE_TRIGGER = "com.nitsutech.smartfan.ALARM_SCHEDULE_TRIGGER";
+    public static final String ACTION_TIMER_TRIGGER = "com.nitsutech.smartfan.ALARM_TIMER_TRIGGER";
 
     public static final String EXTRA_DEVICE_ID = "device_id";
     public static final String EXTRA_SCHEDULE_ID = "schedule_id";
+
+    private static final int TIMER_REQUEST_CODE = 77001;
 
     private FanScheduler() {
     }
@@ -94,6 +97,24 @@ public final class FanScheduler {
         pi.cancel();
     }
 
+    public static void scheduleTimer(Context context, long triggerAtMs) {
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) {
+            return;
+        }
+        PendingIntent pi = buildTimerPendingIntent(context);
+        setAlarm(am, triggerAtMs, pi);
+    }
+
+    public static void cancelTimer(Context context) {
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent pi = buildTimerPendingIntent(context);
+        if (am != null) {
+            am.cancel(pi);
+        }
+        pi.cancel();
+    }
+
     public static void rescheduleAllSchedules(Context context) {
         SmartFanPrefs prefs = new SmartFanPrefs(context);
         List<ScheduleRule> list = prefs.getSchedules();
@@ -103,11 +124,22 @@ public final class FanScheduler {
     }
 
     private static void setAlarm(AlarmManager am, long triggerAtMs, PendingIntent pi) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+            } else {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+            }
+        } catch (SecurityException se) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
-        } else {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
         }
+    }
+
+    private static PendingIntent buildTimerPendingIntent(Context context) {
+        Intent i = new Intent(context, SmartFanAlarmReceiver.class);
+        i.setAction(ACTION_TIMER_TRIGGER);
+        return PendingIntent.getBroadcast(
+                context, TIMER_REQUEST_CODE, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     private static PendingIntent buildRestartPendingIntent(Context context, String deviceId) {

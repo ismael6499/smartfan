@@ -40,6 +40,8 @@ public final class CommandDispatcher {
     public static final String CMD_FAN_SHAKE = "fan_shake";
     public static final String CMD_FAN_REVERSAL = "fan_reversal";
     public static final String CMD_FAN_TIMER = "fan_timer";
+    public static final String CMD_TIMER_SET = "timer_set";
+    public static final String CMD_TIMER_CANCEL = "timer_cancel";
     public static final String CMD_FAN_RESTART = "fan_restart";
     public static final String CMD_FAN_RESTART_CANCEL = "fan_restart_cancel";
 
@@ -182,6 +184,14 @@ public final class CommandDispatcher {
                 transmit(prefs, transmitter, device, timerCmd, param, duration);
                 break;
             }
+
+            case CMD_TIMER_SET:
+                setCountdownTimer(appCtx, prefs, device, value);
+                return device;
+
+            case CMD_TIMER_CANCEL:
+                cancelCountdownTimer(appCtx, prefs);
+                return device;
 
             case CMD_FAN_RESTART: {
                 if (device.isLightOnly()) {
@@ -346,6 +356,60 @@ public final class CommandDispatcher {
         notifyStateChanged(appCtx, device);
     }
 
+    public static synchronized void executeTimerTrigger(Context context) {
+        Context appCtx = context.getApplicationContext();
+        SmartFanPrefs prefs = new SmartFanPrefs(appCtx);
+        if (prefs.getTimerEndAtMs() <= 0L) {
+            return;
+        }
+        String timerAction = prefs.getTimerAction();
+        String timerDeviceId = prefs.getTimerDeviceId();
+        prefs.clearTimer();
+        FanScheduler.cancelTimer(appCtx);
+        execute(appCtx, timerDeviceId, "on".equals(timerAction) ? CMD_FAN_ON : CMD_FAN_OFF, null);
+    }
+
+    private static void setCountdownTimer(Context appCtx, SmartFanPrefs prefs, FanDevice device, String value) {
+        if (TextUtils.isEmpty(value)) {
+            return;
+        }
+        String timerAction = "off";
+        boolean isCustom = false;
+        String minStr = value.trim();
+        int colon = minStr.indexOf(':');
+        if (colon >= 0) {
+            String prefix = minStr.substring(0, colon).trim().toLowerCase(Locale.US);
+            timerAction = "on".equals(prefix) ? "on" : "off";
+            minStr = minStr.substring(colon + 1).trim();
+            int secondColon = minStr.indexOf(':');
+            if (secondColon >= 0) {
+                String tag = minStr.substring(secondColon + 1).trim().toLowerCase(Locale.US);
+                isCustom = "custom".equals(tag);
+                minStr = minStr.substring(0, secondColon).trim();
+            }
+        }
+
+        int minutes = parseIntOrDefault(minStr, 0);
+        if (minutes <= 0) {
+            cancelCountdownTimer(appCtx, prefs);
+            return;
+        }
+        minutes = SmartFanPrefs.clampTimerMinutes(minutes);
+        if (isCustom) {
+            prefs.setTimerCustomMinutes(minutes);
+        }
+        long endAtMs = System.currentTimeMillis() + minutes * 60_000L;
+        prefs.setTimer(endAtMs, timerAction, device != null ? device.id : "");
+        FanScheduler.scheduleTimer(appCtx, endAtMs);
+        notifyStateChanged(appCtx, prefs.getActiveDevice());
+    }
+
+    private static void cancelCountdownTimer(Context appCtx, SmartFanPrefs prefs) {
+        prefs.clearTimer();
+        FanScheduler.cancelTimer(appCtx);
+        notifyStateChanged(appCtx, prefs.getActiveDevice());
+    }
+
     public static synchronized void executeScheduledRule(Context context, String scheduleId) {
         Context appCtx = context.getApplicationContext();
         SmartFanPrefs prefs = new SmartFanPrefs(appCtx);
@@ -408,6 +472,11 @@ public final class CommandDispatcher {
 
     public static void notifyStateChanged(Context context, FanDevice activeDevice) {
         Context appCtx = context.getApplicationContext();
+        SmartFanPrefs prefs = new SmartFanPrefs(appCtx);
+        long timerEndMs = prefs.isTimerActive() ? prefs.getTimerEndAtMs() : 0L;
+        String timerAction = timerEndMs > 0L ? prefs.getTimerAction() : "";
+        String timerDeviceId = timerEndMs > 0L ? prefs.getTimerDeviceId() : "";
+
         SmartFanWidgetProvider.updateAllWidgets(appCtx);
         WearDataLayerManager.syncStateAsync(appCtx);
 
@@ -420,6 +489,9 @@ public final class CommandDispatcher {
         intent.putExtra("fan_mode", activeDevice.mode);
         intent.putExtra("reversal", activeDevice.reversal);
         intent.putExtra("timer_minutes", activeDevice.timerMinutes);
+        intent.putExtra("timer_end_ms", timerEndMs);
+        intent.putExtra("timer_action", timerAction);
+        intent.putExtra("timer_device_id", timerDeviceId);
         intent.putExtra("light_on", activeDevice.lightOn);
         intent.putExtra("color_temp", activeDevice.colorTemp);
         intent.putExtra("brightness", activeDevice.brightness);

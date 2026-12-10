@@ -12,6 +12,7 @@
     <string name="cd_settings">Settings</string>
     <string name="cd_fan_graphic">Fan blades graphic</string>
     <string name="cd_pair_help">Pairing help</string>
+    <string name="cd_drag_preset">Reorder preset</string>
     <string name="title_devices">Devices</string>
     <string name="title_schedules">Schedules</string>
     <string name="title_settings">Settings</string>
@@ -54,14 +55,23 @@
     <string name="mode_natural">Natural</string>
     <string name="mode_sleeping">Sleeping</string>
     <string name="label_timer">Timer</string>
-    <string name="timer_off">Turn off</string>
-    <string name="timer_dialog_title">Auto-off Timer</string>
-    <string name="timer_custom">Custom HH:MM</string>
-    <string name="timer_30m">30 min</string>
-    <string name="timer_1h">1 hour</string>
-    <string name="timer_2h">2 hours</string>
-    <string name="timer_4h">4 hours</string>
-    <string name="timer_8h">8 hours</string>
+    <string name="timer_off">Off</string>
+    <string name="timer_cancel_short">Cancel</string>
+    <string name="timer_dialog_title">Countdown Timer</string>
+    <string name="timer_action_label">When timer finishes</string>
+    <string name="timer_action_off">Turn OFF</string>
+    <string name="timer_action_on">Turn ON</string>
+    <string name="timer_preset_fmt">%1$d min\n(%2$s)</string>
+    <string name="timer_custom">Custom (minutes)</string>
+    <string name="timer_custom_start">Start</string>
+    <string name="timer_custom_hint">Minutes (1–1440)</string>
+    <string name="timer_custom_preview_fmt">Triggers at %1$s</string>
+    <string name="timer_custom_invalid">Enter between 1 and 1440 minutes</string>
+    <string name="timer_status_off_fmt">OFF in %1$s (%2$s)</string>
+    <string name="timer_status_on_fmt">ON in %1$s (%2$s)</string>
+    <string name="timer_cancel">Cancel Timer</string>
+    <string name="timer_started_toast">Timer set: %1$s</string>
+    <string name="timer_cancelled_toast">Timer cancelled</string>
     <string name="timer_minutes_unit">%1$d min</string>
     <string name="btn_fan_restart">Restart Fan (1 min)</string>
     <string name="fan_restart_hint">Fix noise</string>
@@ -120,6 +130,22 @@
     <string name="sc_mode_sleeping">Mode Sleeping</string>
     <string name="sc_timer_1h">Timer 1h</string>
     <string name="sc_timer_2h">Timer 2h</string>
+    <string name="sc_feedback_fan_on">%1$s: Fan ON (Spd %2$d)</string>
+    <string name="sc_feedback_fan_off">%1$s: Fan OFF</string>
+    <string name="sc_feedback_fan_mode">%1$s: %2$s (Spd %3$d)</string>
+    <string name="sc_feedback_shake_on">%1$s: Shake ON</string>
+    <string name="sc_feedback_shake_off">%1$s: Shake OFF</string>
+    <string name="sc_feedback_reversal_on">%1$s: Reversal ON</string>
+    <string name="sc_feedback_reversal_off">%1$s: Reversal OFF</string>
+    <string name="sc_feedback_restart">%1$s: Restarting (1m → Spd %2$d)</string>
+    <string name="sc_feedback_timer_mins">%1$s: Timer %2$d min</string>
+    <string name="sc_feedback_timer_off">%1$s: Timer OFF</string>
+    <string name="sc_feedback_light_on">%1$s: Light ON (%2$d%%)</string>
+    <string name="sc_feedback_light_off">%1$s: Light OFF</string>
+    <string name="sc_feedback_night_light">%1$s: Night Light (%2$d%%)</string>
+    <string name="sc_feedback_aux_on">%1$s: Aux Light ON</string>
+    <string name="sc_feedback_aux_off">%1$s: Aux Light OFF</string>
+    <string name="sc_feedback_all_off">%1$s: All OFF</string>
 
     <!-- Settings Screen -->
     <string name="settings_device_section">Active Device</string>
@@ -136,6 +162,13 @@
     <string name="vis_shake">Show Shake</string>
     <string name="vis_rgb">Show RGB</string>
     <string name="vis_aux">Show Aux Light</string>
+    <string name="settings_timer_presets_section">Timer Presets (Phone &amp; Watch)</string>
+    <string name="settings_timer_presets_hint">Add, edit, remove, or drag the handle to reorder presets in minutes (1–1440).</string>
+    <string name="settings_timer_preset_unit">min</string>
+    <string name="settings_add_preset">+ Add Preset</string>
+    <string name="settings_save_presets">Save Timer Presets</string>
+    <string name="settings_presets_saved">Timer presets saved &amp; synced</string>
+    <string name="settings_timer_presets_min_one">Keep at least 1 preset</string>
     <string name="settings_app_section">App Preferences</string>
     <string name="theme_label">Theme</string>
     <string name="theme_dark">Dark</string>
@@ -145,6 +178,8 @@
     <string name="ble_dur_600">600 ms (Fast)</string>
     <string name="ble_dur_900">900 ms (Balanced)</string>
     <string name="ble_dur_1200">1200 ms (Strong)</string>
+    <string name="ble_dur_2000">2000 ms (Max Range)</string>
+    <string name="ble_tx_sending">Sending BLE (%1$d ms)…</string>
     <string name="settings_notifications_label">Notifications (off by default)</string>
     <string name="settings_notify_restart">Notify during 1-min fan restart</string>
     <string name="settings_notify_schedule">Notify when a schedule runs</string>
@@ -156,7 +191,7 @@
     <string name="backup_import_hint">Paste exported JSON here</string>
     <string name="backup_import_ok">Backup restored</string>
     <string name="backup_import_fail">Invalid backup JSON</string>
-    <string name="api_docs_body">Action: com.nitsutech.smartfan.ACTION_COMMAND\nState Broadcast: com.nitsutech.smartfan.ACTION_STATE_CHANGED\n\nExtras:\n• action: fan_toggle | fan_on | fan_off | fan_speed | fan_speed_up | fan_speed_down | fan_mode | fan_shake | fan_reversal | fan_timer | fan_restart | fan_restart_cancel | light_toggle | light_on | light_off | light_ct | light_brightness | light_preset | night_light | aux_light | rgb | auto_color | meteor | all_off | select_device | get_state\n• value: e.g. \"4\", \"90\", \"night\", \"ff00aa\"\n• device: optional device ID or name\n\nADB Test:\nadb shell am broadcast -a com.nitsutech.smartfan.ACTION_COMMAND -n com.nitsutech.smartfan/.receiver.SmartFanCommandReceiver --es action fan_toggle</string>
+    <string name="api_docs_body">Action: com.nitsutech.smartfan.ACTION_COMMAND\nState Broadcast: com.nitsutech.smartfan.ACTION_STATE_CHANGED\n\nExtras:\n• action: fan_toggle | fan_on | fan_off | fan_speed | fan_speed_up | fan_speed_down | fan_mode | fan_shake | fan_reversal | fan_timer | timer_set | timer_cancel | fan_restart | fan_restart_cancel | light_toggle | light_on | light_off | light_ct | light_brightness | light_preset | night_light | aux_light | rgb | auto_color | meteor | all_off | select_device | get_state\n• value: e.g. \"4\", \"off:30\", \"on:60\", \"90\", \"night\", \"ff00aa\"\n• device: optional device ID or name\n\nADB Test:\nadb shell am broadcast -a com.nitsutech.smartfan.ACTION_COMMAND -n com.nitsutech.smartfan/.receiver.SmartFanCommandReceiver --es action fan_toggle</string>
 
     <!-- Schedules & Notifications -->
     <string name="schedules_hint">Schedule automatic ON/OFF commands at a set time. Requires Bluetooth ON and phone within range.</string>

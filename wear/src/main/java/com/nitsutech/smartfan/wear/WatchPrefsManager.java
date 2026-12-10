@@ -13,6 +13,8 @@ public class WatchPrefsManager {
 
     private static final String PREF_NAME = "smartfan_wear_prefs";
     private static final String KEY_STATE_JSON = "state_json";
+    private static final String KEY_CUSTOM_TIMER_MINS = "custom_timer_minutes";
+    private static final String KEY_SYNCED_CUSTOM_TIMER_MINS = "synced_custom_timer_minutes";
     private static final Gson GSON = new Gson();
 
     private final SharedPreferences prefs;
@@ -46,5 +48,25 @@ public class WatchPrefsManager {
         if (!TextUtils.isEmpty(json)) {
             prefs.edit().putString(KEY_STATE_JSON, json).commit();
         }
+    }
+
+    public int getCustomTimerMinutes() {
+        return clampTimerMinutes(prefs.getInt(KEY_CUSTOM_TIMER_MINS, 45));
+    }
+
+    public void setCustomTimerMinutes(int minutes) {
+        prefs.edit().putInt(KEY_CUSTOM_TIMER_MINS, clampTimerMinutes(minutes)).commit();
+    }
+
+    public int getLastSyncedCustomTimerMinutes() {
+        return prefs.getInt(KEY_SYNCED_CUSTOM_TIMER_MINS, -1);
+    }
+
+    public void setLastSyncedCustomTimerMinutes(int minutes) {
+        prefs.edit().putInt(KEY_SYNCED_CUSTOM_TIMER_MINS, minutes).commit();
+    }
+
+    public static int clampTimerMinutes(int minutes) {
+        return Math.max(1, Math.min(1440, minutes));
     }
 }

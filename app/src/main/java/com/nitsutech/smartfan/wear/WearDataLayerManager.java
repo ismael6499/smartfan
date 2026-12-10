@@ -81,6 +81,15 @@ public final class WearDataLayerManager {
         p.lightMode = active.lightMode;
         p.showReversal = active.showReversal;
         p.showTimer = active.showTimer;
+        if (prefs.isTimerActive()) {
+            p.timerEndAtMs = prefs.getTimerEndAtMs();
+            p.timerAction = prefs.getTimerAction();
+        } else {
+            p.timerEndAtMs = 0L;
+            p.timerAction = "";
+        }
+        p.timerPresets = prefs.getTimerPresets();
+        p.timerCustomMinutes = prefs.getTimerCustomMinutes();
         p.updatedAtMs = System.currentTimeMillis();
 
         for (FanDevice d : all) {

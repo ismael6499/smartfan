@@ -79,6 +79,17 @@ public class SmartFanTileService extends TileService {
         String header = state.fanOn
                 ? getString(R.string.tile_header_on, state.name, state.speed)
                 : getString(R.string.tile_header_off, state.name);
+        long remMs = state.timerEndAtMs - System.currentTimeMillis();
+        if (state.timerEndAtMs > 0L && remMs > 0L) {
+            int minsLeft = (int) Math.max(1L, (remMs + 59_999L) / 60_000L);
+            String act = "on".equals(state.timerAction)
+                    ? getString(R.string.wear_state_on)
+                    : getString(R.string.wear_state_off);
+            String triggerAt = java.time.Instant.ofEpochMilli(state.timerEndAtMs)
+                    .atZone(java.time.ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+            header = getString(R.string.tile_header_timer_fmt, header, act, minsLeft, triggerAt);
+        }
 
         LayoutElementBuilders.Column root = new LayoutElementBuilders.Column.Builder()
                 .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)

@@ -16,10 +16,10 @@ import com.nitsutech.smartfan.engine.CommandDispatcher;
  * Intent action: com.nitsutech.smartfan.ACTION_COMMAND
  * Extras:
  *   - action (String): fan_toggle, fan_on, fan_off, fan_speed, fan_speed_up, fan_speed_down,
- *                      fan_mode, fan_shake, fan_reversal, fan_timer, light_toggle, light_on,
- *                      light_off, light_ct, light_brightness, light_preset, night_light,
- *                      aux_light, rgb, auto_color, meteor, all_off, pair, unpair,
- *                      select_device, get_state, import_device
+ *                      fan_mode, fan_shake, fan_reversal, fan_timer, timer_set, timer_cancel,
+ *                      light_toggle, light_on, light_off, light_ct, light_brightness,
+ *                      light_preset, night_light, aux_light, rgb, auto_color, meteor,
+ *                      all_off, pair, unpair, select_device, get_state, import_device
  *   - value (String or int): optional argument (e.g., "4", "90", "night", "ff00aa")
  *   - device (String): optional target device ID or name (defaults to active device)
  */

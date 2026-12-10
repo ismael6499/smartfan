@@ -57,6 +57,10 @@ public final class WearProtocol {
         public int lightMode = 2;
         public boolean showReversal = true;
         public boolean showTimer = true;
+        public long timerEndAtMs = 0L;
+        public String timerAction = "";
+        public int[] timerPresets = new int[]{30, 60, 90};
+        public int timerCustomMinutes = 45;
         public long updatedAtMs;
         public List<DeviceSummary> devices = new ArrayList<>();
         public List<ScheduleSummary> schedules = new ArrayList<>();

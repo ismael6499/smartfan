@@ -3,6 +3,7 @@ package com.nitsutech.smartfan.ui;
 import android.Manifest;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
+import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
@@ -10,14 +11,23 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.res.ColorStateList;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.LinearInterpolator;
+import android.view.inputmethod.EditorInfo;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -38,10 +48,15 @@ import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.nitsutech.smartfan.R;
 import com.nitsutech.smartfan.ble.BleBeaconTransmitter;
@@ -57,6 +72,7 @@ import com.nitsutech.smartfan.wear.WearDataLayerManager;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
@@ -100,6 +116,7 @@ public class MainActivity extends AppCompatActivity {
     private Button btnFixBle;
     private ImageView ivFanHero;
     private TextView tvHeroStatus;
+    private TextView tvBleTxStatus;
     private View btnHeroAux;
     private ImageView ivHeroAux;
     private View cardFan;
@@ -117,7 +134,9 @@ public class MainActivity extends AppCompatActivity {
     private Button btnModeNatural;
     private Button btnModeSleeping;
     private View rowFanTimer;
+    private ImageView ivTimerIcon;
     private TextView tvTimerVal;
+    private Button btnTimerCancel;
     private Button btnLightOn;
     private Button btnLightOff;
     private SeekBar seekColorTemp;
@@ -150,6 +169,9 @@ public class MainActivity extends AppCompatActivity {
     private EditText etSettingName;
     private EditText etSettingLocation;
     private EditText etSettingAdvAddr;
+    private RecyclerView rvTimerPresets;
+    private TimerPresetAdapter presetAdapter;
+    private ItemTouchHelper presetTouchHelper;
     private SwitchMaterial swVisReversal;
     private SwitchMaterial swVisTimer;
     private SwitchMaterial swVisShake;
@@ -163,6 +185,7 @@ public class MainActivity extends AppCompatActivity {
     private Button btnDur600;
     private Button btnDur900;
     private Button btnDur1200;
+    private Button btnDur2000;
 
     // Fan spin animator & restart countdown ticker
     private ObjectAnimator fanAnimator;
@@ -188,6 +211,34 @@ public class MainActivity extends AppCompatActivity {
                 bindRemote(active);
             }
             restartTickerHandler.postDelayed(this, 500L);
+        }
+    };
+    private final Handler timerTickerHandler = new Handler(Looper.getMainLooper());
+    private boolean timerTickerRunning = false;
+    private final Handler txStatusHandler = new Handler(Looper.getMainLooper());
+    private final Runnable txStatusHideRunnable = () -> {
+        if (tvBleTxStatus != null) {
+            tvBleTxStatus.setVisibility(View.GONE);
+        }
+    };
+    private final Runnable timerTickerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            long endAt = prefs.getTimerEndAtMs();
+            if (endAt <= 0L) {
+                timerTickerRunning = false;
+                return;
+            }
+            if (System.currentTimeMillis() >= endAt) {
+                timerTickerRunning = false;
+                CommandDispatcher.executeTimerTrigger(MainActivity.this);
+                bindTimerRow();
+                return;
+            }
+            if (currentScreen == SCREEN_REMOTE) {
+                bindTimerRow();
+            }
+            timerTickerHandler.postDelayed(this, 1000L);
         }
     };
 
@@ -236,11 +287,15 @@ public class MainActivity extends AppCompatActivity {
         BleBeaconTransmitter.getInstance(this).setStatusListener(new BleBeaconTransmitter.StatusListener() {
             @Override
             public void onTransmitStarted(int cmd) {
+                runOnUiThread(() -> showBleTxIndicator());
             }
 
             @Override
             public void onTransmitError(int reasonCode) {
-                runOnUiThread(() -> showBleError(reasonCode));
+                runOnUiThread(() -> {
+                    hideBleTxIndicator();
+                    showBleError(reasonCode);
+                });
             }
         });
 
@@ -275,6 +330,8 @@ public class MainActivity extends AppCompatActivity {
         }
         stopFanAnimation();
         stopRestartTicker();
+        stopTimerTicker();
+        hideBleTxIndicator();
     }
 
     private void bindViews() {
@@ -297,6 +354,7 @@ public class MainActivity extends AppCompatActivity {
         btnFixBle = findViewById(R.id.btnFixBle);
         ivFanHero = findViewById(R.id.ivFanHero);
         tvHeroStatus = findViewById(R.id.tvHeroStatus);
+        tvBleTxStatus = findViewById(R.id.tvBleTxStatus);
         btnHeroAux = findViewById(R.id.btnHeroAux);
         ivHeroAux = findViewById(R.id.ivHeroAux);
 
@@ -315,7 +373,9 @@ public class MainActivity extends AppCompatActivity {
         btnModeNatural = findViewById(R.id.btnModeNatural);
         btnModeSleeping = findViewById(R.id.btnModeSleeping);
         rowFanTimer = findViewById(R.id.rowFanTimer);
+        ivTimerIcon = findViewById(R.id.ivTimerIcon);
         tvTimerVal = findViewById(R.id.tvTimerVal);
+        btnTimerCancel = findViewById(R.id.btnTimerCancel);
 
         btnLightOn = findViewById(R.id.btnLightOn);
         btnLightOff = findViewById(R.id.btnLightOff);
@@ -348,6 +408,66 @@ public class MainActivity extends AppCompatActivity {
         etSettingName = findViewById(R.id.etSettingName);
         etSettingLocation = findViewById(R.id.etSettingLocation);
         etSettingAdvAddr = findViewById(R.id.etSettingAdvAddr);
+        rvTimerPresets = findViewById(R.id.rvTimerPresets);
+        rvTimerPresets.setLayoutManager(new LinearLayoutManager(this));
+        presetAdapter = new TimerPresetAdapter();
+        rvTimerPresets.setAdapter(presetAdapter);
+        presetTouchHelper = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
+                ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+            @Override
+            public boolean isLongPressDragEnabled() {
+                return true;
+            }
+
+            @Override
+            public boolean isItemViewSwipeEnabled() {
+                return false;
+            }
+
+            @Override
+            public boolean onMove(
+                    @NonNull RecyclerView recyclerView,
+                    @NonNull RecyclerView.ViewHolder viewHolder,
+                    @NonNull RecyclerView.ViewHolder target) {
+                int from = viewHolder.getAdapterPosition();
+                int to = target.getAdapterPosition();
+                if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) {
+                    return false;
+                }
+                presetAdapter.moveItem(from, to);
+                return true;
+            }
+
+            @Override
+            public void onSwiped(@NonNull RecyclerView.ViewHolder viewHolder, int direction) {
+            }
+
+            @Override
+            public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
+                super.onSelectedChanged(viewHolder, actionState);
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                    View focused = getCurrentFocus();
+                    if (focused != null) {
+                        focused.clearFocus();
+                    }
+                    viewHolder.itemView.setAlpha(0.9f);
+                    viewHolder.itemView.setScaleX(1.02f);
+                    viewHolder.itemView.setScaleY(1.02f);
+                }
+            }
+
+            @Override
+            public void clearView(
+                    @NonNull RecyclerView recyclerView,
+                    @NonNull RecyclerView.ViewHolder viewHolder) {
+                super.clearView(recyclerView, viewHolder);
+                viewHolder.itemView.setAlpha(1f);
+                viewHolder.itemView.setScaleX(1f);
+                viewHolder.itemView.setScaleY(1f);
+                saveValidPresetsSilently();
+            }
+        });
+        presetTouchHelper.attachToRecyclerView(rvTimerPresets);
         swVisReversal = findViewById(R.id.swVisReversal);
         swVisTimer = findViewById(R.id.swVisTimer);
         swVisShake = findViewById(R.id.swVisShake);
@@ -361,6 +481,7 @@ public class MainActivity extends AppCompatActivity {
         btnDur600 = findViewById(R.id.btnDur600);
         btnDur900 = findViewById(R.id.btnDur900);
         btnDur1200 = findViewById(R.id.btnDur1200);
+        btnDur2000 = findViewById(R.id.btnDur2000);
     }
 
     private void wireEvents() {
@@ -431,6 +552,10 @@ public class MainActivity extends AppCompatActivity {
         btnModeNatural.setOnClickListener(v -> dispatch(CommandDispatcher.CMD_FAN_MODE, "1"));
         btnModeSleeping.setOnClickListener(v -> dispatch(CommandDispatcher.CMD_FAN_MODE, "2"));
         rowFanTimer.setOnClickListener(v -> showTimerDialog());
+        btnTimerCancel.setOnClickListener(v -> {
+            dispatch(CommandDispatcher.CMD_TIMER_CANCEL, null);
+            Toast.makeText(this, R.string.timer_cancelled_toast, Toast.LENGTH_SHORT).show();
+        });
 
         btnLightOn.setOnClickListener(v -> dispatch(CommandDispatcher.CMD_LIGHT_ON, null));
         btnLightOff.setOnClickListener(v -> dispatch(CommandDispatcher.CMD_LIGHT_OFF, null));
@@ -513,6 +638,16 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.settings_id_copied, Toast.LENGTH_SHORT).show();
         });
         findViewById(R.id.btnSaveDeviceSettings).setOnClickListener(v -> saveActiveDeviceSettings());
+        findViewById(R.id.btnAddTimerPreset).setOnClickListener(v -> {
+            int newPos = presetAdapter.addEmptyItem();
+            rvTimerPresets.post(() -> {
+                RecyclerView.ViewHolder vh = rvTimerPresets.findViewHolderForAdapterPosition(newPos);
+                if (vh instanceof TimerPresetAdapter.VH) {
+                    ((TimerPresetAdapter.VH) vh).etMinutes.requestFocus();
+                }
+            });
+        });
+        findViewById(R.id.btnSaveTimerPresets).setOnClickListener(v -> saveTimerPresetsFromUi());
 
         View.OnClickListener visToggleListener = v -> saveVisibilityToggles();
         swVisReversal.setOnClickListener(visToggleListener);
@@ -554,6 +689,7 @@ public class MainActivity extends AppCompatActivity {
         btnDur600.setOnClickListener(v -> setBurstDuration(600));
         btnDur900.setOnClickListener(v -> setBurstDuration(900));
         btnDur1200.setOnClickListener(v -> setBurstDuration(1200));
+        btnDur2000.setOnClickListener(v -> setBurstDuration(2000));
 
         findViewById(R.id.btnExportBackup).setOnClickListener(v -> showExportBackupDialog());
         findViewById(R.id.btnImportBackup).setOnClickListener(v -> showImportBackupDialog());
@@ -693,7 +829,7 @@ public class MainActivity extends AppCompatActivity {
             stylePillButton(btnModeNatural, d.mode == FanDevice.MODE_NATURAL);
             stylePillButton(btnModeSleeping, d.mode == FanDevice.MODE_SLEEPING);
 
-            tvTimerVal.setText(d.timerMinutes > 0 ? d.formatTimer() : getString(R.string.timer_off));
+            bindTimerRow();
 
             styleTogglePair(btnLightOn, btnLightOff, d.lightOn);
             seekColorTemp.setProgress(ISoundTekProtocol.clamp(d.colorTemp, 0, 100));
@@ -785,12 +921,74 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void bindTimerRow() {
+        if (tvTimerVal == null) return;
+        long endAt = prefs.getTimerEndAtMs();
+        long remMs = endAt - System.currentTimeMillis();
+        if (endAt > 0L && remMs > 0L) {
+            String formatted = formatCountdown(remMs);
+            String triggerTime = formatTriggerAtMs(endAt);
+            boolean isOn = "on".equals(prefs.getTimerAction());
+            tvTimerVal.setText(getString(
+                    isOn ? R.string.timer_status_on_fmt : R.string.timer_status_off_fmt,
+                    formatted, triggerTime));
+            tvTimerVal.setTextColor(ContextCompat.getColor(this, isOn ? R.color.sf_accent : R.color.sf_amber));
+            ivTimerIcon.setColorFilter(ContextCompat.getColor(this, isOn ? R.color.sf_accent : R.color.sf_amber));
+            btnTimerCancel.setVisibility(View.VISIBLE);
+            startTimerTicker();
+        } else {
+            tvTimerVal.setText(R.string.timer_off);
+            tvTimerVal.setTextColor(ContextCompat.getColor(this, R.color.sf_text_secondary));
+            ivTimerIcon.setColorFilter(ContextCompat.getColor(this, R.color.sf_text_secondary));
+            btnTimerCancel.setVisibility(View.GONE);
+            stopTimerTicker();
+            if (endAt > 0L) {
+                timerTickerHandler.post(() -> CommandDispatcher.executeTimerTrigger(MainActivity.this));
+            }
+        }
+    }
+
+    private void startTimerTicker() {
+        if (!timerTickerRunning) {
+            timerTickerRunning = true;
+            timerTickerHandler.postDelayed(timerTickerRunnable, 1000L);
+        }
+    }
+
+    private void stopTimerTicker() {
+        timerTickerRunning = false;
+        timerTickerHandler.removeCallbacks(timerTickerRunnable);
+    }
+
+    private static String formatCountdown(long remMs) {
+        long totalSec = Math.max(1L, (remMs + 999L) / 1000L);
+        long hrs = totalSec / 3600L;
+        long mins = (totalSec % 3600L) / 60L;
+        long secs = totalSec % 60L;
+        if (hrs > 0L) {
+            return String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs);
+        }
+        return String.format(Locale.US, "%02d:%02d", mins, secs);
+    }
+
+    private static String formatTriggerAtFromNow(int minutes) {
+        return formatTriggerAtMs(System.currentTimeMillis() + minutes * 60_000L);
+    }
+
+    private static String formatTriggerAtMs(long epochMs) {
+        return java.time.Instant.ofEpochMilli(epochMs)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+    }
+
     private void bindSettings(FanDevice d) {
         isBindingUi = true;
         try {
             etSettingName.setText(d.name);
             etSettingLocation.setText(d.location);
             etSettingAdvAddr.setText(d.advAddr);
+
+            presetAdapter.setPresets(prefs.getTimerPresets());
 
             swVisReversal.setChecked(d.showReversal);
             swVisTimer.setChecked(d.showTimer);
@@ -809,6 +1007,7 @@ public class MainActivity extends AppCompatActivity {
             stylePillButton(btnDur600, dur == 600);
             stylePillButton(btnDur900, dur == 900);
             stylePillButton(btnDur1200, dur == 1200);
+            stylePillButton(btnDur2000, dur == 2000);
         } finally {
             isBindingUi = false;
         }
@@ -861,45 +1060,302 @@ public class MainActivity extends AppCompatActivity {
         refreshActiveScreen();
     }
 
-    private void showTimerDialog() {
-        FanDevice active = prefs.getActiveDevice();
-        final int[] presetMins = new int[] { 0, 30, 60, 120, 240, 480 };
-        String[] labels = new String[] {
-                getString(R.string.timer_off),
-                getString(R.string.timer_30m),
-                getString(R.string.timer_1h),
-                getString(R.string.timer_2h),
-                getString(R.string.timer_4h),
-                getString(R.string.timer_8h),
-                getString(R.string.timer_custom)
-        };
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.timer_dialog_title)
-                .setItems(labels, (dialog, which) -> {
-                    if (which < presetMins.length) {
-                        dispatch(CommandDispatcher.CMD_FAN_TIMER, String.valueOf(presetMins[which]));
-                    } else {
-                        showCustomTimePicker(active.timerMinutes);
-                    }
-                })
-                .show();
+    private void saveValidPresetsSilently() {
+        if (presetAdapter == null) {
+            return;
+        }
+        List<Integer> values = new ArrayList<>();
+        for (PresetItem item : presetAdapter.getItems()) {
+            int mins = parseMinutesString(item.text);
+            if (mins < 1) {
+                return;
+            }
+            values.add(mins);
+        }
+        if (!values.isEmpty()) {
+            prefs.setTimerPresets(values);
+            WearDataLayerManager.syncStateAsync(this);
+        }
     }
 
-    private void showCustomTimePicker(int currentMinutes) {
-        TimePicker picker = new TimePicker(this);
-        picker.setIs24HourView(true);
-        picker.setHour(currentMinutes / 60);
-        picker.setMinute(currentMinutes % 60);
+    private void saveTimerPresetsFromUi() {
+        List<PresetItem> items = presetAdapter.getItems();
+        List<Integer> values = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            int mins = parseMinutesString(items.get(i).text);
+            if (mins < 1) {
+                RecyclerView.ViewHolder vh = rvTimerPresets.findViewHolderForAdapterPosition(i);
+                if (vh instanceof TimerPresetAdapter.VH) {
+                    ((TimerPresetAdapter.VH) vh).etMinutes.requestFocus();
+                }
+                Toast.makeText(this, R.string.timer_custom_invalid, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            values.add(mins);
+        }
+        if (values.isEmpty()) {
+            Toast.makeText(this, R.string.settings_timer_presets_min_one, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        prefs.setTimerPresets(values);
+        WearDataLayerManager.syncStateAsync(this);
+        Toast.makeText(this, R.string.settings_presets_saved, Toast.LENGTH_SHORT).show();
+        bindSettings(prefs.getActiveDevice());
+    }
 
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.timer_custom)
-                .setView(picker)
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.ok, (d, w) -> {
-                    int mins = picker.getHour() * 60 + picker.getMinute();
-                    dispatch(CommandDispatcher.CMD_FAN_TIMER, String.valueOf(mins));
-                })
-                .show();
+    private int parseMinutesField(EditText field) {
+        if (field == null) return -1;
+        return parseMinutesString(field.getText().toString());
+    }
+
+    private static int parseMinutesString(String raw) {
+        if (raw == null) return -1;
+        try {
+            int val = Integer.parseInt(raw.trim());
+            return (val >= 1 && val <= 1440) ? val : -1;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private void showTimerDialog() {
+        FanDevice active = prefs.getActiveDevice();
+        float dp = getResources().getDisplayMetrics().density;
+        int pad16 = (int) (16 * dp);
+        int pad12 = (int) (12 * dp);
+        int pad8 = (int) (8 * dp);
+
+        final String[] selectedAction = {
+                prefs.isTimerActive() ? prefs.getTimerAction() : (active.fanOn ? "off" : "on")
+        };
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad16, pad12, pad16, pad8);
+        scroll.addView(root);
+
+        TextView tvActionLabel = new TextView(this);
+        tvActionLabel.setText(R.string.timer_action_label);
+        tvActionLabel.setTextColor(ContextCompat.getColor(this, R.color.sf_text_secondary));
+        tvActionLabel.setTextSize(13f);
+        root.addView(tvActionLabel);
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams actionRowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actionRowLp.setMargins(0, pad8, 0, pad12);
+        actionRow.setLayoutParams(actionRowLp);
+
+        Button btnActOff = new Button(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        btnActOff.setText(R.string.timer_action_off);
+        LinearLayout.LayoutParams btnOffLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        btnOffLp.setMarginEnd(pad8 / 2);
+        btnActOff.setLayoutParams(btnOffLp);
+
+        Button btnActOn = new Button(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        btnActOn.setText(R.string.timer_action_on);
+        LinearLayout.LayoutParams btnOnLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        btnOnLp.setMarginStart(pad8 / 2);
+        btnActOn.setLayoutParams(btnOnLp);
+
+        Runnable refreshActionButtons = () -> {
+            boolean isOff = "off".equals(selectedAction[0]);
+            styleDialogPillButton(btnActOff, isOff);
+            styleDialogPillButton(btnActOn, !isOff);
+        };
+        refreshActionButtons.run();
+
+        btnActOff.setOnClickListener(v -> {
+            selectedAction[0] = "off";
+            refreshActionButtons.run();
+        });
+        btnActOn.setOnClickListener(v -> {
+            selectedAction[0] = "on";
+            refreshActionButtons.run();
+        });
+
+        actionRow.addView(btnActOff);
+        actionRow.addView(btnActOn);
+        root.addView(actionRow);
+
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.timer_dialog_title)
+                .setView(scroll)
+                .setNegativeButton(R.string.cancel, null);
+
+        if (prefs.isTimerActive()) {
+            builder.setNeutralButton(R.string.timer_cancel, (d, w) -> {
+                dispatch(CommandDispatcher.CMD_TIMER_CANCEL, null);
+                Toast.makeText(this, R.string.timer_cancelled_toast, Toast.LENGTH_SHORT).show();
+            });
+        }
+
+        final AlertDialog dialog = builder.create();
+
+        int[] presetMins = prefs.getTimerPresets();
+        Button[] presetButtons = new Button[presetMins.length];
+        int cols = 3;
+        for (int rowStart = 0; rowStart < presetMins.length; rowStart += cols) {
+            LinearLayout presetsRow = new LinearLayout(this);
+            presetsRow.setOrientation(LinearLayout.HORIZONTAL);
+            presetsRow.setWeightSum(cols);
+            LinearLayout.LayoutParams presetsRowLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            presetsRowLp.setMargins(0, 0, 0, rowStart + cols >= presetMins.length ? pad12 : pad8 / 2);
+            presetsRow.setLayoutParams(presetsRowLp);
+
+            int rowEnd = Math.min(presetMins.length, rowStart + cols);
+            for (int i = rowStart; i < rowEnd; i++) {
+                final int mins = presetMins[i];
+                Button btn = new Button(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+                btn.setText(getString(R.string.timer_preset_fmt, mins, formatTriggerAtFromNow(mins)));
+                btn.setTextSize(12f);
+                btn.setMaxLines(2);
+                btn.setGravity(Gravity.CENTER);
+                btn.setPadding(pad8 / 2, pad8, pad8 / 2, pad8);
+                styleDialogPillButton(btn, false);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (i < rowEnd - 1) {
+                    lp.setMarginEnd(pad8 / 2);
+                }
+                btn.setLayoutParams(lp);
+                btn.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    startCountdownTimer(selectedAction[0], mins, false);
+                });
+                presetButtons[i] = btn;
+                presetsRow.addView(btn);
+            }
+            root.addView(presetsRow);
+        }
+
+        TextView tvCustomLabel = new TextView(this);
+        tvCustomLabel.setText(R.string.timer_custom);
+        tvCustomLabel.setTextColor(ContextCompat.getColor(this, R.color.sf_text_secondary));
+        tvCustomLabel.setTextSize(13f);
+        root.addView(tvCustomLabel);
+
+        LinearLayout customRow = new LinearLayout(this);
+        customRow.setOrientation(LinearLayout.HORIZONTAL);
+        customRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams customRowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        customRowLp.setMargins(0, pad8 / 2, 0, 0);
+        customRow.setLayoutParams(customRowLp);
+
+        EditText etMinutes = new EditText(this);
+        etMinutes.setInputType(InputType.TYPE_CLASS_NUMBER);
+        etMinutes.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        etMinutes.setHint(R.string.timer_custom_hint);
+        etMinutes.setText(String.valueOf(prefs.getTimerCustomMinutes()));
+        etMinutes.setSelection(etMinutes.getText().length());
+        etMinutes.setSelectAllOnFocus(true);
+        etMinutes.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        etMinutes.setTextColor(ContextCompat.getColor(this, R.color.sf_text_primary));
+        etMinutes.setHintTextColor(ContextCompat.getColor(this, R.color.sf_text_secondary));
+        etMinutes.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        customRow.addView(etMinutes);
+
+        Button btnStartCustom = new Button(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        btnStartCustom.setText(R.string.timer_custom_start);
+        styleDialogPillButton(btnStartCustom, true);
+        LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        startLp.setMarginStart(pad8);
+        btnStartCustom.setLayoutParams(startLp);
+        customRow.addView(btnStartCustom);
+        root.addView(customRow);
+
+        TextView tvPreview = new TextView(this);
+        tvPreview.setPadding(0, pad8 / 2, 0, 0);
+        tvPreview.setTextSize(12f);
+        root.addView(tvPreview);
+
+        Runnable updatePreview = () -> {
+            int mins = parseMinutesField(etMinutes);
+            if (mins >= 1) {
+                tvPreview.setText(getString(R.string.timer_custom_preview_fmt, formatTriggerAtFromNow(mins)));
+                tvPreview.setTextColor(ContextCompat.getColor(this, R.color.sf_accent));
+                btnStartCustom.setAlpha(1f);
+            } else {
+                tvPreview.setText(R.string.timer_custom_invalid);
+                tvPreview.setTextColor(ContextCompat.getColor(this, R.color.sf_danger));
+                btnStartCustom.setAlpha(0.55f);
+            }
+        };
+        updatePreview.run();
+
+        etMinutes.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                updatePreview.run();
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+
+        Runnable submitCustom = () -> {
+            int mins = parseMinutesField(etMinutes);
+            if (mins < 1) {
+                Toast.makeText(this, R.string.timer_custom_invalid, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            prefs.setTimerCustomMinutes(mins);
+            dialog.dismiss();
+            startCountdownTimer(selectedAction[0], mins, true);
+        };
+        btnStartCustom.setOnClickListener(v -> submitCustom.run());
+        etMinutes.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                submitCustom.run();
+                return true;
+            }
+            return false;
+        });
+
+        final Runnable refreshPresetTimes = new Runnable() {
+            @Override
+            public void run() {
+                if (!dialog.isShowing()) return;
+                for (int i = 0; i < presetMins.length; i++) {
+                    presetButtons[i].setText(getString(R.string.timer_preset_fmt, presetMins[i], formatTriggerAtFromNow(presetMins[i])));
+                }
+                updatePreview.run();
+                timerTickerHandler.postDelayed(this, 5000L);
+            }
+        };
+        dialog.setOnDismissListener(d -> timerTickerHandler.removeCallbacks(refreshPresetTimes));
+
+        dialog.show();
+        timerTickerHandler.postDelayed(refreshPresetTimes, 5000L);
+    }
+
+    private void startCountdownTimer(String action, int minutes, boolean isCustom) {
+        String payload = action + ":" + minutes + (isCustom ? ":custom" : "");
+        dispatch(CommandDispatcher.CMD_TIMER_SET, payload);
+        String label = ("on".equals(action) ? getString(R.string.timer_action_on) : getString(R.string.timer_action_off))
+                + " • " + minutes + "m (" + formatTriggerAtFromNow(minutes) + ")";
+        Toast.makeText(this, getString(R.string.timer_started_toast, label), Toast.LENGTH_SHORT).show();
+    }
+
+    private void styleDialogPillButton(Button btn, boolean active) {
+        int activeBg = ContextCompat.getColor(this, R.color.sf_accent_soft);
+        int idleBg = ContextCompat.getColor(this, R.color.sf_surface_alt);
+        int activeTxt = ContextCompat.getColor(this, R.color.sf_accent);
+        int idleTxt = ContextCompat.getColor(this, R.color.sf_text_secondary);
+
+        btn.setBackgroundTintList(ColorStateList.valueOf(active ? activeBg : idleBg));
+        btn.setTextColor(active ? activeTxt : idleTxt);
     }
 
     private void showPairHelpDialog() {
@@ -1065,6 +1521,24 @@ public class MainActivity extends AppCompatActivity {
             });
         } else if (ready == BleBeaconTransmitter.ERR_BLUETOOTH_OFF) {
             btEnableLauncher.launch(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
+        }
+    }
+
+    private void showBleTxIndicator() {
+        if (tvBleTxStatus == null || isDestroyed() || isFinishing()) {
+            return;
+        }
+        int dur = prefs.getAdvDurationMs();
+        txStatusHandler.removeCallbacks(txStatusHideRunnable);
+        tvBleTxStatus.setText(getString(R.string.ble_tx_sending, dur));
+        tvBleTxStatus.setVisibility(View.VISIBLE);
+        txStatusHandler.postDelayed(txStatusHideRunnable, dur);
+    }
+
+    private void hideBleTxIndicator() {
+        txStatusHandler.removeCallbacks(txStatusHideRunnable);
+        if (tvBleTxStatus != null) {
+            tvBleTxStatus.setVisibility(View.GONE);
         }
     }
 
@@ -1429,6 +1903,118 @@ public class MainActivity extends AppCompatActivity {
     private void applyMaskToChecks(CheckBox[] checks, int mask) {
         for (int i = 0; i < checks.length; i++) {
             checks[i].setChecked((mask & (1 << i)) != 0);
+        }
+    }
+
+    private static final class PresetItem {
+        String text;
+
+        PresetItem(String text) {
+            this.text = text;
+        }
+    }
+
+    private final class TimerPresetAdapter extends RecyclerView.Adapter<TimerPresetAdapter.VH> {
+
+        private final List<PresetItem> items = new ArrayList<>();
+
+        void setPresets(int[] presets) {
+            items.clear();
+            if (presets != null) {
+                for (int p : presets) {
+                    items.add(new PresetItem(String.valueOf(p)));
+                }
+            }
+            notifyDataSetChanged();
+        }
+
+        int addEmptyItem() {
+            items.add(new PresetItem(""));
+            int pos = items.size() - 1;
+            notifyItemInserted(pos);
+            return pos;
+        }
+
+        void moveItem(int from, int to) {
+            Collections.swap(items, from, to);
+            notifyItemMoved(from, to);
+        }
+
+        List<PresetItem> getItems() {
+            return items;
+        }
+
+        @NonNull
+        @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View v = LayoutInflater.from(parent.getContext())
+                    .inflate(R.layout.item_timer_preset, parent, false);
+            return new VH(v);
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        @Override
+        public void onBindViewHolder(@NonNull VH holder, int position) {
+            PresetItem item = items.get(position);
+            if (holder.watcher != null) {
+                holder.etMinutes.removeTextChangedListener(holder.watcher);
+            }
+            holder.etMinutes.setText(item.text);
+            holder.watcher = new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    item.text = s.toString();
+                }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                }
+            };
+            holder.etMinutes.addTextChangedListener(holder.watcher);
+
+            holder.ivDrag.setOnTouchListener((v, event) -> {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN && presetTouchHelper != null) {
+                    presetTouchHelper.startDrag(holder);
+                }
+                return false;
+            });
+
+            holder.btnRemove.setOnClickListener(v -> {
+                int pos = holder.getAdapterPosition();
+                if (pos == RecyclerView.NO_POSITION) {
+                    return;
+                }
+                if (items.size() <= 1) {
+                    Toast.makeText(MainActivity.this, R.string.settings_timer_presets_min_one, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                items.remove(pos);
+                notifyItemRemoved(pos);
+                saveValidPresetsSilently();
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+
+        final class VH extends RecyclerView.ViewHolder {
+            final ImageView ivDrag;
+            final EditText etMinutes;
+            final ImageButton btnRemove;
+            TextWatcher watcher;
+
+            VH(@NonNull View itemView) {
+                super(itemView);
+                ivDrag = itemView.findViewById(R.id.ivPresetDragHandle);
+                etMinutes = itemView.findViewById(R.id.etPresetMinutes);
+                btnRemove = itemView.findViewById(R.id.btnPresetRemove);
+            }
         }
     }
 }
